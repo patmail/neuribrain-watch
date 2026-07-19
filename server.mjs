@@ -74,7 +74,19 @@ function filters(url) {
     .flatMap((value) => value.split(','))
     .map((value) => value.trim())
     .filter((value) => allowed.has(value)))];
-  return { range, classifications, classification: classifications[0] || '', host: (url.searchParams.get('host') || '').slice(0, 160), search: (url.searchParams.get('search') || '').slice(0, 100), limit: url.searchParams.get('limit') };
+  const eventSorts = new Set(['occurred_at', 'host', 'classification', 'ip', 'user_agent', 'path', 'status', 'request_ms', 'risk_score']);
+  const requestedSort = url.searchParams.get('sort') || '';
+  const requestedOrder = url.searchParams.get('order') || '';
+  return {
+    range,
+    classifications,
+    classification: classifications[0] || '',
+    host: (url.searchParams.get('host') || '').slice(0, 160),
+    search: (url.searchParams.get('search') || '').slice(0, 100),
+    sort: eventSorts.has(requestedSort) ? requestedSort : 'occurred_at',
+    order: requestedOrder === 'asc' ? 'asc' : 'desc',
+    limit: url.searchParams.get('limit')
+  };
 }
 
 function csrfValid(request) {

@@ -1,4 +1,5 @@
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [], search: '', dashboard: null, session: null, map: null, analysisTarget: null };
+const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, map: null, analysisTarget: null };
 const titles = { overview: ["Vue d'ensemble", 'Supervision privee'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
 const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
@@ -18,6 +19,12 @@ function fmtBytes(value) { const units = ['o', 'Ko', 'Mo', 'Go', 'To']; let v = 
 function countryName(code) { try { return countries.of(code) || code || 'Pays inconnu'; } catch { return code || 'Pays inconnu'; } }
 function deviceName(client) { return deviceLabels[client?.type] || deviceLabels.unknown; }
 function deviceDetail(client) { return [client?.browser, client?.os, client?.model].filter(Boolean).join(' · '); }
+function siteName(host) {
+  const value = String(host || '').toLowerCase();
+  if (value === 'neuribrain.com' || value.endsWith('.neuribrain.com')) return 'Neuribrain';
+  if (value === 'truemoment.fr' || value.endsWith('.truemoment.fr')) return 'TrueMoment';
+  return host || 'Inconnu';
+}
 function locationName(item) {
   const location = item.location;
   if (!location) return countryName(item.country);
@@ -81,7 +88,14 @@ function ipIdentity(item, compact = false) {
   const address = `<button class="ip-button" data-ip="${esc(item.ip)}">${esc(item.ip || 'inconnue')}</button>`;
   return `<span class="ip-identity ${compact ? 'compact' : ''}">${label}${address}</span>`;
 }
-function eventRows(events, analyzable = false) {
+function sortHeader(key, label, className = '') {
+  const active = state.eventSort === key;
+  const direction = active ? state.eventOrder : 'none';
+  const icon = active ? (state.eventOrder === 'asc' ? 'arrow-up' : 'arrow-down') : 'arrow-up-down';
+  return `<th class="${className}" aria-sort="${direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none'}"><button class="sort-button" type="button" data-event-sort="${key}"><span>${label}</span><i data-lucide="${icon}"></i></button></th>`;
+}
+
+function eventRows(events, analyzable = false, sortable = false) {
   const analysisHeader = analyzable ? '<th>Analyse</th>' : '';
   const analysisButton = (event) => {
     const cached = Boolean(event.analysis_cached);
@@ -91,8 +105,11 @@ function eventRows(events, analyzable = false) {
   };
   const analysisCell = (event) => analyzable ? `<td>${analysisButton(event)}</td>` : '';
   const analysisMobile = (event) => analyzable ? analysisButton(event) : '';
-  const table = `<div class="table-wrap desktop-table"><table><thead><tr><th>Heure</th><th>Nature</th><th>Identité IP</th><th>Appareil</th><th>Requete</th><th>Code</th><th class="num">Temps</th><th class="num">Risque</th>${analysisHeader}</tr></thead><tbody>${events.map((event) => `<tr><td>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td>${status(event.classification)}</td><td>${ipIdentity(event)}</td><td>${esc(deviceName(event.client))}</td><td><code>${esc(event.method)} ${esc(event.path)}</code></td><td>${esc(event.status)}</td><td class="num">${number.format(event.request_ms)} ms</td><td class="num">${risk(event.risk_score)}</td>${analysisCell(event)}</tr>`).join('')}</tbody></table></div>`;
-  const mobile = `<div class="mobile-events">${events.map((event) => `<article class="event-card"><header>${status(event.classification)}<time>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit' })}</time></header><code>${esc(event.method)} ${esc(event.path)}</code><div class="event-meta">${ipIdentity(event)}<span>${esc(deviceName(event.client))}</span><span>HTTP ${esc(event.status)}</span><span>${number.format(event.request_ms)} ms</span><span>Risque ${esc(event.risk_score)}</span></div>${analysisMobile(event)}</article>`).join('')}</div>`;
+  const header = sortable
+    ? `${sortHeader('occurred_at', 'Heure')}${sortHeader('host', 'Domaine')}${sortHeader('classification', 'Nature')}${sortHeader('ip', 'Identité IP')}${sortHeader('user_agent', 'Appareil')}${sortHeader('path', 'Requete')}${sortHeader('status', 'Code')}${sortHeader('request_ms', 'Temps', 'num')}${sortHeader('risk_score', 'Risque', 'num')}`
+    : '<th>Heure</th><th>Domaine</th><th>Nature</th><th>Identité IP</th><th>Appareil</th><th>Requete</th><th>Code</th><th class="num">Temps</th><th class="num">Risque</th>';
+  const table = `<div class="table-wrap desktop-table"><table><thead><tr>${header}${analysisHeader}</tr></thead><tbody>${events.map((event) => `<tr><td>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td><span class="site-badge" title="${esc(event.host)}">${esc(siteName(event.host))}</span></td><td>${status(event.classification)}</td><td>${ipIdentity(event)}</td><td>${esc(deviceName(event.client))}</td><td><code>${esc(event.method)} ${esc(event.path)}</code></td><td>${esc(event.status)}</td><td class="num">${number.format(event.request_ms)} ms</td><td class="num">${risk(event.risk_score)}</td>${analysisCell(event)}</tr>`).join('')}</tbody></table></div>`;
+  const mobile = `<div class="mobile-events">${events.map((event) => `<article class="event-card"><header>${status(event.classification)}<time>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit' })}</time></header><div class="event-site"><span class="site-badge" title="${esc(event.host)}">${esc(siteName(event.host))}</span></div><code>${esc(event.method)} ${esc(event.path)}</code><div class="event-meta">${ipIdentity(event)}<span>${esc(deviceName(event.client))}</span><span>HTTP ${esc(event.status)}</span><span>${number.format(event.request_ms)} ms</span><span>Risque ${esc(event.risk_score)}</span></div>${analysisMobile(event)}</article>`).join('')}</div>`;
   return table + mobile;
 }
 
@@ -283,7 +300,7 @@ function renderWorldMap(data) {
   setTimeout(() => map.invalidateSize(), 0);
 }
 
-function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees`, eventRows(events)); }
+function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
 function ipView(data) {
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
@@ -317,7 +334,7 @@ async function load() {
       else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
       else {
         const classifications = state.view === 'robots' ? ['robot'] : state.classifications;
-        const params = query({ classifications, search: state.search, limit: 150 });
+        const params = query({ classifications, search: state.search, sort: state.eventSort, order: state.eventOrder, limit: 150 });
         const data = await api(`/api/events?${params}`);
         view.innerHTML = eventsView(data.events, state.view === 'robots' ? 'Robots et crawlers' : 'Journal des evenements');
       }
@@ -415,20 +432,45 @@ function setView(name) {
   state.view = titles[name] ? name : 'overview'; location.hash = state.view;
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
+  syncClassificationControls();
   load();
+}
+
+function syncClassificationControls() {
+  const robotOnly = state.view === 'robots';
+  document.querySelectorAll('input[name="classification"]').forEach((input) => {
+    input.checked = robotOnly ? input.value === 'robot' : state.classifications.includes(input.value);
+    input.disabled = robotOnly;
+  });
+  document.querySelector('#classification-all').disabled = robotOnly;
 }
 
 document.querySelectorAll('.nav a').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); setView(link.dataset.view); }));
 document.querySelector('#range').addEventListener('change', (event) => { state.range = event.target.value; load(); });
 document.querySelector('#host').addEventListener('change', (event) => { state.host = event.target.value; load(); });
 document.querySelectorAll('input[name="classification"]').forEach((input) => input.addEventListener('change', () => {
-  state.classifications = [...document.querySelectorAll('input[name="classification"]:checked')].map((item) => item.value);
+  const selected = [...document.querySelectorAll('input[name="classification"]:checked')].map((item) => item.value);
+  state.classifications = selected.length ? selected : [...allClassifications];
+  syncClassificationControls();
   load();
 }));
+document.querySelector('#classification-all').addEventListener('click', () => {
+  state.classifications = [...allClassifications];
+  syncClassificationControls();
+  load();
+});
 let searchTimer; document.querySelector('#search').addEventListener('input', (event) => { state.search = event.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (state.view !== 'events') setView('events'); else load(); }, 350); });
 document.querySelector('#refresh').addEventListener('click', () => { state.session = null; load(); });
 document.querySelector('#dialog-close').addEventListener('click', () => document.querySelector('#ip-dialog').close());
 document.addEventListener('click', (event) => {
+  const sortButton = event.target.closest('[data-event-sort]');
+  if (sortButton) {
+    const key = sortButton.dataset.eventSort;
+    if (state.eventSort === key) state.eventOrder = state.eventOrder === 'asc' ? 'desc' : 'asc';
+    else { state.eventSort = key; state.eventOrder = key === 'occurred_at' ? 'desc' : 'asc'; }
+    load();
+    return;
+  }
   const analysisButton = event.target.closest('[data-analysis-event]');
   if (analysisButton) { analyzeEvent(analysisButton.dataset.analysisEvent, analysisButton.dataset.analysisRefresh === 'true'); return; }
   const ipAnalysisButton = event.target.closest('[data-analysis-ip]');
@@ -437,5 +479,4 @@ document.addEventListener('click', (event) => {
   if (ipButton) openIp(ipButton.dataset.ip);
 });
 window.addEventListener('hashchange', () => { const next = location.hash.slice(1); if (next && next !== state.view) setView(next); });
-setInterval(() => { state.session = null; load(); }, 30000);
 activateIcons(); setView(state.view);

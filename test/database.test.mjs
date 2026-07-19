@@ -59,6 +59,24 @@ test('les entrees externes restent des donnees et ne deviennent jamais du SQL', 
   assert.equal(database.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get('events').name, 'events');
 });
 
+test('les evenements utilisent un tri borne et une date decroissante par defaut', (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'observatory-sort-test-'));
+  const database = openDatabase(path.join(directory, 'test.sqlite'));
+  context.after(() => { database.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  const now = Date.now();
+  database.insertMany([
+    normalizeEvent({ time: new Date(now - 3000).toISOString(), host: 'truemoment.fr', ip: '192.0.2.3', path: '/z', status: 503, requestTime: 0.9 }),
+    normalizeEvent({ time: new Date(now - 2000).toISOString(), host: 'neuribrain.com', ip: '192.0.2.2', path: '/a', status: 200, requestTime: 0.1 }),
+    normalizeEvent({ time: new Date(now - 1000).toISOString(), host: 'neuribrain.com', ip: '192.0.2.1', path: '/m', status: 404, requestTime: 0.3 })
+  ]);
+  const base = { range: '24h', host: '', classifications: [] };
+  assert.equal(queryEvents(database.raw, base)[0].ip, '192.0.2.1');
+  assert.deepEqual(queryEvents(database.raw, { ...base, sort: 'path', order: 'asc' }).map((row) => row.path), ['/a', '/m', '/z']);
+  assert.deepEqual(queryEvents(database.raw, { ...base, sort: 'status', order: 'desc' }).map((row) => row.status), [503, 404, 200]);
+  assert.equal(queryEvents(database.raw, { ...base, sort: 'DROP TABLE events', order: 'asc' })[0].ip, '192.0.2.3');
+  assert.equal(Number(database.raw.prepare('SELECT COUNT(*) count FROM events').get().count), 3);
+});
+
 test('un nom IP se propage aux evenements historiques et reste recherchable', (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'observatory-tags-test-'));
   const database = openDatabase(path.join(directory, 'test.sqlite'));

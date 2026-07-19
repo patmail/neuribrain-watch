@@ -249,11 +249,17 @@ export function queryEvents(db, filters) {
     params.push(term, term, term, term, term);
   }
   const limit = Math.min(200, Math.max(10, Number(filters.limit) || 100));
+  const sortColumns = {
+    occurred_at: 'occurred_at', host: 'host', classification: 'classification', ip: 'ip',
+    user_agent: 'user_agent', path: 'path', status: 'status', request_ms: 'request_ms', risk_score: 'risk_score'
+  };
+  const sort = sortColumns[filters.sort] || sortColumns.occurred_at;
+  const order = filters.order === 'asc' ? 'ASC' : 'DESC';
   return db.prepare(`SELECT id, occurred_at, host, ip,
     (SELECT label FROM ip_tags WHERE ip_tags.ip = events.ip) label,
     country, method, path, status, bytes,
     request_ms, user_agent, classification, bot_name, bot_category, risk_score, signals
-    FROM events WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC LIMIT ?`).all(...params, limit);
+    FROM events WHERE ${where.join(' AND ')} ORDER BY ${sort} ${order}, occurred_at DESC, id DESC LIMIT ?`).all(...params, limit);
 }
 
 export function queryIp(db, ip, range = '7d') {

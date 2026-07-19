@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="/vendor/leaflet.css?v=20260715-8">
-  <link rel="stylesheet" href="/styles.css?v=20260715-10">
+  <link rel="stylesheet" href="/styles.css?v=20260719-1">
 </head>
 <body>
   <div class="app-shell">
@@ -56,11 +56,12 @@
           <fieldset class="nature-filter">
             <legend>Nature</legend>
             <div class="nature-options">
-              <label class="human"><input type="checkbox" name="classification" value="unknown"><span>Humain</span></label>
-              <label class="robot"><input type="checkbox" name="classification" value="robot"><span>Robot</span></label>
-              <label class="scanner"><input type="checkbox" name="classification" value="scanner"><span>Suspect</span></label>
-              <label class="automation"><input type="checkbox" name="classification" value="automation"><span>Automatisation</span></label>
-              <label class="error"><input type="checkbox" name="classification" value="error"><span>Erreur</span></label>
+              <label class="human"><input type="checkbox" name="classification" value="unknown" checked><span>Humain</span></label>
+              <label class="robot"><input type="checkbox" name="classification" value="robot" checked><span>Robot</span></label>
+              <label class="scanner"><input type="checkbox" name="classification" value="scanner" checked><span>Suspect</span></label>
+              <label class="automation"><input type="checkbox" name="classification" value="automation" checked><span>Automatisation</span></label>
+              <label class="error"><input type="checkbox" name="classification" value="error" checked><span>Erreur</span></label>
+              <button class="nature-all" id="classification-all" type="button">Tout</button>
             </div>
           </fieldset>
           <label class="search-field"><span>Recherche</span><span class="input-wrap"><i data-lucide="search"></i><input id="search" type="search" placeholder="Nom, IP, chemin ou robot" autocomplete="off"></span></label>
@@ -78,6 +79,6 @@
 
   <script src="/vendor/lucide.js"></script>
   <script src="/vendor/map.js?v=20260715-8"></script>
-  <script type="module" src="/app.js?v=20260715-10"></script>
+  <script type="module" src="/app.js?v=20260719-1"></script>
 </body>
 </html>
