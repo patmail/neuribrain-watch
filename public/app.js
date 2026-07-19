@@ -5,7 +5,15 @@ function readAcknowledgedReports() {
   catch { return new Set(); }
 }
 const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), focus: '' };
-const titles = { overview: ['WATCH Center', 'Veille intelligente'], traffic: ['Trafic', 'Débit, fiabilité et rapidité'], ips: ['Origines', 'Nouvelles sources et comportements'], robots: ['Automatisation', 'Robots, crawlers et clients techniques'], events: ['Événements', 'Menaces et journal d’activité'], system: ['Système', 'Capacité et disponibilité du VPS'] };
+const titles = {
+  overview: ['WATCH Center', 'Veille intelligente'],
+  traffic: ['Trafic', 'Charge et évolution des requêtes'],
+  errors: ['Erreurs', 'Impact, codes et chemins défaillants'],
+  latency: ['Latence', 'Temps de réponse et points de ralentissement'],
+  threats: ['Menaces', 'Signaux prioritaires et sources à examiner'],
+  automation: ['Automatisation', 'Robots, crawlers et clients techniques'],
+  origins: ['Origines', 'Sources nouvelles, actives et géographiques']
+};
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
 const icons = { traffic: 'activity', origins: 'network', automation: 'bot', threats: 'shield-alert', errors: 'triangle-alert', latency: 'timer' };
 const view = document.querySelector('#view');
@@ -103,8 +111,8 @@ function activateIcons() {
 
 function metric(label, value, detail, icon, tone = '', help = detail, key = '') {
   const targets = {
-    traffic: ['traffic', '', 'traffic'], origins: ['ips', '', 'origins'], automation: ['robots', '', 'automation'],
-    threats: ['events', 'scanner', 'threats'], errors: ['traffic', '', 'errors'], latency: ['traffic', '', 'latency']
+    traffic: ['traffic', '', 'traffic'], origins: ['origins', '', 'origins'], automation: ['automation', '', 'automation'],
+    threats: ['threats', '', 'threats'], errors: ['errors', '', 'errors'], latency: ['latency', '', 'latency']
   };
   const metricKey = key;
   const metricTone = tone || (metricKey ? state.metricTones?.[metricKey] : '');
@@ -490,18 +498,45 @@ function insightCard(icon, title, value, detail, tone = 'good') {
   return `<article class="signal-card tone-${tone}"><i data-lucide="${icon}"></i><div><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div></article>`;
 }
 
+function periodNavigator() {
+  const presets = [['1h', 'Live'], ['6h', '6 h'], ['24h', '24 h'], ['7d', '7 j'], ['30d', '30 j']];
+  return `<section class="subject-toolbar" aria-label="Période d'observation"><div><span class="subject-live ${state.range === '1h' ? 'active' : ''}"><i data-lucide="radio"></i>${state.range === '1h' ? 'Flux en direct' : 'Historique'}</span><small>Fenêtre observée : ${esc(rangeLabel(state.range))}</small></div><div class="subject-ranges">${presets.map(([value, label]) => `<button type="button" data-subject-range="${value}" class="${state.range === value ? 'active' : ''}">${label}</button>`).join('')}<button type="button" data-subject-custom class="${presetRanges.has(state.range) ? '' : 'active'}"><i data-lucide="calendar-range"></i>Personnaliser</button></div></section>`;
+}
+
+function signalChart(rows, series, unit = '') {
+  if (!rows?.length) return '<div class="empty">Aucune donnée sur cette période</div>';
+  const width = 920, height = 270, left = 58, right = 18, top = 18, bottom = 42;
+  const maximum = Math.max(1, ...rows.flatMap((row) => series.map((item) => Number(row[item.key] || 0))));
+  const yMax = Math.ceil(maximum / Math.max(1, 10 ** Math.floor(Math.log10(maximum)))) * Math.max(1, 10 ** Math.floor(Math.log10(maximum)));
+  const x = (index) => left + index * (width - left - right) / Math.max(1, rows.length - 1);
+  const y = (value) => top + (yMax - Number(value || 0)) * (height - top - bottom) / yMax;
+  const yTicks = Array.from({ length: 5 }, (_, index) => Math.round(yMax * index / 4));
+  const xIndexes = [...new Set(Array.from({ length: Math.min(6, rows.length) }, (_, index) => Math.round(index * (rows.length - 1) / Math.max(1, Math.min(6, rows.length) - 1))))];
+  const duration = rangeDurationMs(state.range);
+  const xLabel = (value) => new Intl.DateTimeFormat('fr-FR', duration <= 21600e3 ? { hour: '2-digit', minute: '2-digit' } : duration <= 604800e3 ? { weekday: 'short', hour: '2-digit' } : { day: '2-digit', month: 'short' }).format(new Date(Number(value)));
+  const grid = yTicks.map((value) => `<g><line class="chart-grid" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"/><text class="chart-axis-label" x="${left - 9}" y="${y(value) + 4}" text-anchor="end">${number.format(value)}</text></g>`).join('');
+  const ticks = xIndexes.map((index) => `<g><line class="chart-tick" x1="${x(index)}" y1="${height - bottom}" x2="${x(index)}" y2="${height - bottom + 5}"/><text class="chart-axis-label" x="${x(index)}" y="${height - 16}" text-anchor="middle">${esc(xLabel(rows[index].bucket))}</text></g>`).join('');
+  const paths = series.map((item) => `<polyline class="chart-series ${item.className}" points="${rows.map((row, index) => `${x(index)},${y(row[item.key])}`).join(' ')}"/>`).join('');
+  const targets = series.flatMap((item) => rows.map((row, index) => `<circle class="chart-target" cx="${x(index)}" cy="${y(row[item.key])}" r="7" tabindex="0" data-series="${esc(item.label)}" data-value="${Number(row[item.key] || 0)}" data-unit="${esc(unit)}" data-time="${Number(row.bucket)}"><title>${esc(item.label)} : ${number.format(row[item.key] || 0)} ${esc(unit)}</title></circle>`)).join('');
+  return `<div class="chart-shell"><svg class="chart" viewBox="0 0 ${width} ${height}" role="img"><title>Évolution de ${series.map((item) => item.label).join(' et ')}</title>${grid}${ticks}<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${height - bottom}"/><line class="chart-axis" x1="${left}" y1="${height - bottom}" x2="${width - right}" y2="${height - bottom}"/>${paths}${targets}<text class="chart-unit" x="${left}" y="11">${esc(unit)}</text></svg><div class="chart-tooltip" role="status" hidden></div></div><div class="chart-legend">${series.map((item) => `<span class="${item.className}">${esc(item.label)}</span>`).join('')}</div>`;
+}
+
+function compactBars(rows, label, value, className = '') {
+  const max = Math.max(1, ...rows.map((row) => Number(value(row) || 0)));
+  if (!rows.length) return '<div class="empty compact">Aucune donnée</div>';
+  return `<div class="distribution subject-bars">${rows.map((row) => `<div class="bar-row"><span>${label(row)}</span><div class="track"><div class="fill ${className}" style="width:${Math.max(3, Number(value(row) || 0) / max * 100)}%"></div></div><strong>${number.format(value(row) || 0)}</strong></div>`).join('')}</div>`;
+}
+
+function detailEvents(title, subtitle, events) {
+  return `<details class="panel subject-events"><summary><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span><span>Voir ${number.format(events.length)} lignes <i data-lucide="chevron-down"></i></span></summary>${events.length ? eventRows(events, false, true) : '<div class="empty compact">Aucun événement correspondant.</div>'}</details>`;
+}
+
 function trafficView(data) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const peak = Math.max(0, ...(data.timeline || []).map((row) => Number(row.total || 0)));
-  const summary = `<section class="detail-signals detail-focus-traffic" id="traffic-detail">
-    ${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic)}
-    ${insightCard('triangle-alert', 'Taux d’erreur', percent(signals.errorRate), `${number.format(s.errors)} réponses 5xx`, tones.errors)}
-    ${insightCard('timer', 'Latence p95', `${number.format(s.p95_ms || 0)} ms`, `moyenne ${number.format(s.avg_ms || 0)} ms`, tones.latency)}
-    ${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `requêtes par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic)}
-  </section>`;
-  const paths = panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`);
-  const reliability = `<div class="reliability-summary"><div><span>Requêtes réussies</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Volume transféré</span><strong>${fmtBytes(s.bytes)}</strong></div><div><span>Total observé</span><strong>${number.format(s.total)}</strong></div></div>`;
-  return `${summary}<div class="traffic-layout"><div class="stack">${panel('Évolution du trafic', `Granularité ${formatBucket(data.bucketMs)}`, chart(data.timeline))}</div><div class="stack"><div class="detail-focus-errors">${panel('Fiabilité du service', 'Succès et erreurs sur la période', reliability)}</div><div class="detail-focus-latency">${panel('Répartition du trafic', 'Classification passive', distribution(data.classifications))}</div>${paths}</div></div>`;
+  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic)}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic)}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes`)}${insightCard('route', 'Chemins actifs', number.format(data.topPaths.length), 'les plus demandés sur la période')}</section>`;
+  const pathBars = compactBars(data.topPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.requests);
+  return `${periodNavigator()}${summary}<div class="subject-grid"><div class="subject-primary">${panel('Charge dans le temps', `Total des requêtes · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'total', label: 'Requêtes', className: 'human' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Chemins les plus sollicités', 'Paramètres de requête exclus', pathBars)}${panel('Lecture rapide', 'Ce qui mérite un coup d’œil', `<div class="subject-facts"><div><span>Évolution</span><strong>${esc(evolutionLabel(signals.trafficDelta))}</strong></div><div><span>Réussite HTTP</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Latence p95</span><strong>${number.format(s.p95_ms || 0)} ms</strong></div></div>`)}</div></div>${detailEvents('Requêtes récentes', 'Drill-down technique, replié pour garder la page lisible', data.recent)}`;
 }
 
 function destroyMap() {
@@ -621,44 +656,47 @@ function renderWorldMap(data) {
 
 function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
 function ipView(data) {
-  const s = data.summary;
-  const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
-  const intro = `<section class="detail-signals detail-focus-origins">
-    ${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période')}
-    ${insightCard('user-round-plus', 'Nouvelles origines', number.format(s.new_origins || 0), 'nouvelles dans l’historique disponible', metricTones(data).origins)}
-    ${insightCard('shield-alert', 'Risque élevé', number.format(highRisk), 'parmi les origines les plus actives', highRisk ? 'warning' : 'good')}
-    ${insightCard('activity', 'Requêtes', number.format(s.total), fmtBytes(s.bytes))}
-  </section>`;
-  const watchlist = panel('IP a surveiller', 'Classement par niveau de risque puis volume', `<div class="distribution watchlist">${data.topIps.slice(0, 10).map((item) => `<div class="bar-row">${ipIdentity(item, true)}<div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.max(3, Number(item.risk))}%"></div></div>${risk(item.risk)}</div>`).join('')}</div>`);
+  const s = data.summary, highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
+  const returning = Math.max(0, Number(s.unique_ips || 0) - Number(s.new_origins || 0));
+  const intro = `<section class="detail-signals detail-focus-origins">${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période')}${insightCard('user-round-plus', 'Nouvelles', number.format(s.new_origins || 0), `${percent(Number(s.new_origins || 0) / Math.max(1, Number(s.unique_ips || 0)))} des origines`, metricTones(data).origins)}${insightCard('repeat-2', 'Déjà connues', number.format(returning), 'observées avant cette fenêtre')}${insightCard('globe-2', 'Pays observés', number.format(data.topCountries.length), 'principales zones géographiques')}</section>`;
+  const countryBars = compactBars(data.topCountries.slice(0, 8), (item) => `<span class="country-mini">${esc(item.country)} · ${esc(countryName(item.country))}</span>`, (item) => item.requests);
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
-  const body = `${desktop}${mobile}<p class="geo-note">Géolocalisation IP approximative. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>`;
-  return `${intro}<div class="ip-view-layout">${watchlist}${panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body)}</div>`;
+  return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Origines actives dans le temps', `Adresses distinctes par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'active_origins', label: 'Origines actives', className: 'blue' }], 'origines / intervalle'))}</div><div class="subject-aside">${panel('Pays les plus actifs', 'Volume de requêtes et non population', countryBars)}${panel('À surveiller', 'Risque élevé parmi les premières origines', `<div class="subject-facts"><div><span>Origines à risque</span><strong>${number.format(highRisk)}</strong></div><div><span>Nouvelles</span><strong>${number.format(s.new_origins || 0)}</strong></div><div><span>Récurrentes</span><strong>${number.format(returning)}</strong></div></div>`)}</div></div><details class="panel subject-events"><summary><span><strong>Origines les plus actives</strong><small>Cliquez une IP pour ouvrir sa fiche complète</small></span><span>Voir ${number.format(data.topIps.length)} origines <i data-lucide="chevron-down"></i></span></summary>${desktop}${mobile}</details>`;
 }
 
 function automationView(data, events) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const robotShare = Number(s.robots || 0) / Math.max(1, Number(s.total || 0));
   const technicalShare = Number(s.automations || 0) / Math.max(1, Number(s.total || 0));
-  const intro = `<section class="detail-signals detail-focus-automation">
-    ${insightCard('bot', 'Trafic automatisé', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation)}
-    ${insightCard('scan-search', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`)}
-    ${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`)}
-    ${insightCard('fingerprint', 'User-Agents récents', number.format(new Set(events.map((event) => event.user_agent).filter(Boolean)).size), 'signatures déclaratives distinctes')}
-  </section>`;
-  return `${intro}<div class="traffic-layout"><div class="stack">${panel('Répartition automatisée', 'Robots connus et clients techniques', distribution(data.classifications.filter((row) => ['robot', 'automation'].includes(row.name))))}</div><div class="stack">${panel('Activité récente', 'Les User-Agents restent déclaratifs et usurpables', eventRows(events, false, true))}</div></div>`;
+  const intro = `<section class="detail-signals detail-focus-automation">${insightCard('bot', 'Part automatisée', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation)}${insightCard('badge-check', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`)}${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`)}${insightCard('fingerprint', 'Signatures actives', number.format(data.topAgents.length), 'User-Agents principaux')}</section>`;
+  const agentBars = compactBars(data.topAgents.slice(0, 8), (item) => `<span title="${esc(item.agent)}">${esc(String(item.agent).slice(0, 34))}</span>`, (item) => item.requests, 'robot');
+  const pathBars = compactBars([...data.topPaths].sort((a, b) => Number(b.automated) - Number(a.automated)).slice(0, 7), (item) => `<code>${esc(item.path)}</code>`, (item) => item.automated, 'robot');
+  return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Cadence automatisée', `Robots et clients techniques · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'automated', label: 'Trafic automatisé', className: 'robot' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Agents les plus actifs', 'Signature déclarative, donc usurpable', agentBars)}${panel('Chemins parcourus', 'Cibles favorites des clients automatisés', pathBars)}</div></div>${detailEvents('Activité automatisée récente', 'Robots connus et clients techniques', events)}`;
 }
 
 function threatsView(data, events) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
-  const intro = `<section class="detail-signals detail-focus-threats">
-    ${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats)}
-    ${insightCard('crosshair', 'Requêtes liées', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats)}
-    ${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires visibles', highRisk ? 'warning' : 'good')}
-    ${insightCard('list-filter', 'Événements affichés', number.format(events.length), 'triables et filtrables')}
-  </section>`;
-  return `${intro}${eventsView(events, 'Journal des menaces et événements')}`;
+  const intro = `<section class="detail-signals detail-focus-threats">${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats)}${insightCard('crosshair', 'Requêtes suspectes', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats)}${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires', highRisk ? 'warning' : 'good')}${insightCard('route', 'Chemins visés', number.format(data.topPaths.filter((item) => Number(item.threats) > 0).length), 'parmi les principaux chemins')}</section>`;
+  const paths = [...data.topPaths].filter((item) => Number(item.threats) > 0).sort((a, b) => Number(b.threats) - Number(a.threats)).slice(0, 8);
+  const sources = data.topIps.filter((item) => Number(item.scanners) > 0).slice(0, 8);
+  return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Pression hostile dans le temps', `Signaux de scan · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'scanners', label: 'Requêtes suspectes', className: 'scanner' }], 'signaux / intervalle'))}</div><div class="subject-aside">${panel('Chemins ciblés', 'Endpoints sensibles ou explorés', compactBars(paths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.threats, 'scanner'))}${panel('Sources prioritaires', 'Classées par risque et volume suspect', compactBars(sources, (item) => ipIdentity(item, true), (item) => item.scanners, 'scanner'))}</div></div>${detailEvents('Événements de menace récents', 'Détail technique à ouvrir seulement si nécessaire', events)}`;
+}
+
+function errorsView(data) {
+  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+  const failingPaths = [...data.topPaths].filter((item) => Number(item.server_errors) > 0).sort((a, b) => Number(b.server_errors) - Number(a.server_errors));
+  const intro = `<section class="detail-signals detail-focus-errors">${insightCard('triangle-alert', 'Taux 5xx', percent(signals.errorRate), `${number.format(s.errors || 0)} réponses serveur`, tones.errors)}${insightCard('users-round', 'Origines touchées', number.format(s.error_origins || 0), 'adresses ayant reçu au moins une 5xx', tones.errors)}${insightCard('route-off', 'Chemins défaillants', number.format(failingPaths.length), 'parmi les chemins principaux', tones.errors)}${insightCard('circle-check', 'Réussite HTTP', percent(1 - signals.errorRate), 'requêtes hors erreurs serveur')}</section>`;
+  const codes = data.statusCodes.filter((item) => Number(item.status) >= 500);
+  return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Erreurs serveur dans le temps', `Réponses HTTP 5xx · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'server_errors', label: 'Erreurs 5xx', className: 'error' }], 'erreurs / intervalle'))}</div><div class="subject-aside">${panel('Codes retournés', 'Répartition des réponses 5xx', compactBars(codes, (item) => `<span>HTTP ${esc(item.status)}</span>`, (item) => item.count, 'error'))}${panel('Chemins les plus touchés', 'Priorisés par nombre d’erreurs', compactBars(failingPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.server_errors, 'error'))}</div></div>${detailEvents('Dernières erreurs serveur', 'Requêtes ayant reçu une réponse HTTP 5xx', data.recentErrors)}`;
+}
+
+function latencyView(data) {
+  const s = data.summary, tones = metricTones(data);
+  const slowPaths = [...data.topPaths].sort((a, b) => Number(b.avg_ms) - Number(a.avg_ms)).slice(0, 8);
+  const intro = `<section class="detail-signals detail-focus-latency">${insightCard('timer', 'Médiane p50', `${number.format(s.p50_ms || 0)} ms`, 'une requête sur deux est plus rapide')}${insightCard('gauge', 'Latence p95', `${number.format(s.p95_ms || 0)} ms`, 'seuil de confort utilisateur', tones.latency)}${insightCard('alarm-clock', 'Latence p99', `${number.format(s.p99_ms || 0)} ms`, 'cas les plus lents', tones.latency)}${insightCard('snail', 'Requêtes lentes', number.format(s.slow_requests || 0), 'temps de réponse supérieur à 1 s', tones.latency)}</section>`;
+  return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Temps de réponse dans le temps', `Moyenne et pointe par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'avg_ms', label: 'Moyenne', className: 'automation' }, { key: 'max_ms', label: 'Pointe', className: 'error' }], 'millisecondes'))}</div><div class="subject-aside">${panel('Distribution des réponses', 'Du plus rapide au plus lent', compactBars(data.latencyBuckets, (item) => `<span>${esc(item.bucket)}</span>`, (item) => item.count, 'automation'))}${panel('Chemins les plus lents', 'Temps moyen observé', compactBars(slowPaths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.avg_ms, 'automation'))}</div></div>${detailEvents('Dernières requêtes lentes', 'Temps de réponse supérieur ou égal à une seconde', data.recentSlow)}`;
 }
 
 async function systemView() {
@@ -674,7 +712,7 @@ async function load() {
   const filterBar = document.querySelector('#dashboard-filters');
   const filterHome = document.querySelector('#filters-home');
   if (filterBar && filterBar.parentElement !== filterHome) filterHome.append(filterBar);
-  filterHome.hidden = state.view === 'overview';
+  filterHome.hidden = true;
   view.innerHTML = '<div class="loading">Chargement des donnees...</div>';
   try {
     if (!state.session) state.session = await api('/api/session');
@@ -701,13 +739,11 @@ async function load() {
         renderWorldMap(mapData);
       }
       else if (state.view === 'traffic') view.innerHTML = trafficView(state.dashboard);
-      else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
-      else {
-        const classifications = state.view === 'robots' ? ['robot', 'automation'] : state.classifications;
-        const params = query({ classifications, search: state.search, sort: state.eventSort, order: state.eventOrder, limit: 150 });
-        const data = await api(`/api/events?${params}`);
-        view.innerHTML = state.view === 'robots' ? automationView(state.dashboard, data.events) : threatsView(state.dashboard, data.events);
-      }
+      else if (state.view === 'errors') view.innerHTML = errorsView(state.dashboard);
+      else if (state.view === 'latency') view.innerHTML = latencyView(state.dashboard);
+      else if (state.view === 'threats') view.innerHTML = threatsView(state.dashboard, state.dashboard.recentThreats);
+      else if (state.view === 'automation') view.innerHTML = automationView(state.dashboard, state.dashboard.recentAutomation);
+      else if (state.view === 'origins') view.innerHTML = ipView(state.dashboard);
     }
     activateIcons();
     if (state.focus) {
@@ -903,7 +939,7 @@ function setView(name) {
 }
 
 function syncClassificationControls() {
-  const robotOnly = state.view === 'robots';
+  const robotOnly = state.view === 'automation';
   document.querySelectorAll('input[name="classification"]').forEach((input) => {
     input.checked = robotOnly ? ['robot', 'automation'].includes(input.value) : state.classifications.includes(input.value);
     input.disabled = robotOnly;
@@ -1012,6 +1048,17 @@ document.addEventListener('click', (event) => {
     openCustomPeriodDialog();
     return;
   }
+  const subjectRange = event.target.closest('[data-subject-range]');
+  if (subjectRange) {
+    state.range = subjectRange.dataset.subjectRange;
+    syncRangeControl();
+    load();
+    return;
+  }
+  if (event.target.closest('[data-subject-custom]')) {
+    openCustomPeriodDialog();
+    return;
+  }
   const mapClassification = event.target.closest('[data-map-classification]');
   if (mapClassification) {
     const value = mapClassification.dataset.mapClassification;
@@ -1092,7 +1139,7 @@ function showChartTooltip(target) {
   const shell = target.closest('.chart-shell'), tooltip = shell?.querySelector('.chart-tooltip');
   if (!shell || !tooltip) return;
   const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(Number(target.dataset.time)));
-  tooltip.innerHTML = `<strong>${esc(target.dataset.series)}</strong><span>${number.format(target.dataset.value)} requête${Number(target.dataset.value) > 1 ? 's' : ''}</span><small>${esc(date)}</small>`;
+  tooltip.innerHTML = `<strong>${esc(target.dataset.series)}</strong><span>${number.format(target.dataset.value)} ${esc(target.dataset.unit || '')}</span><small>${esc(date)}</small>`;
   tooltip.hidden = false;
   const point = target.getBoundingClientRect(), box = shell.getBoundingClientRect();
   tooltip.style.left = `${Math.min(box.width - 130, Math.max(6, point.left - box.left - 55))}px`;

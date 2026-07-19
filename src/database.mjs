@@ -227,12 +227,18 @@ export function queryDashboard(db, filters) {
     SUM(classification = 'robot') robots, SUM(classification = 'scanner') scanners,
     COUNT(DISTINCT CASE WHEN classification = 'scanner' THEN ip END) threat_ips,
     SUM(classification = 'automation') automations,
-    SUM(status >= 500) errors, ROUND(AVG(request_ms)) avg_ms,
+    SUM(status >= 500) errors, COUNT(DISTINCT CASE WHEN status >= 500 THEN ip END) error_origins,
+    SUM(request_ms >= 1000) slow_requests, ROUND(AVG(request_ms)) avg_ms,
     COALESCE(SUM(bytes), 0) bytes FROM events WHERE ${clause}`).get(...params);
-  const percentileIndex = Math.max(0, Math.ceil(Number(summary.total || 0) * 0.95) - 1);
-  summary.p95_ms = Number(summary.total || 0)
-    ? Number(db.prepare(`SELECT request_ms FROM events WHERE ${clause} ORDER BY request_ms LIMIT 1 OFFSET ?`).get(...params, percentileIndex)?.request_ms || 0)
-    : 0;
+  const percentile = (ratio) => {
+    const index = Math.max(0, Math.ceil(Number(summary.total || 0) * ratio) - 1);
+    return Number(summary.total || 0)
+      ? Number(db.prepare(`SELECT request_ms FROM events WHERE ${clause} ORDER BY request_ms LIMIT 1 OFFSET ?`).get(...params, index)?.request_ms || 0)
+      : 0;
+  };
+  summary.p50_ms = percentile(.5);
+  summary.p95_ms = percentile(.95);
+  summary.p99_ms = percentile(.99);
   const previousWhere = ['occurred_at >= ?', 'occurred_at < ?'];
   const previousParams = [previousStart, start];
   if (filters.host) { previousWhere.push('host = ?'); previousParams.push(filters.host); }
@@ -247,7 +253,11 @@ export function queryDashboard(db, filters) {
   const timeline = db.prepare(`SELECT CAST(occurred_at / ? AS INTEGER) * ? bucket, COUNT(*) total,
     SUM(classification = 'unknown') humans, SUM(classification = 'robot') robots,
     SUM(classification = 'scanner') scanners, SUM(classification = 'automation') automations,
-    SUM(classification = 'error') errors FROM events WHERE ${clause} GROUP BY bucket ORDER BY bucket`)
+    SUM(classification = 'error') errors, SUM(status >= 500) server_errors,
+    SUM(request_ms >= 1000) slow_requests, ROUND(AVG(request_ms)) avg_ms,
+    MAX(request_ms) max_ms, SUM(classification IN ('robot', 'automation')) automated,
+    COUNT(DISTINCT ip) active_origins
+    FROM events WHERE ${clause} GROUP BY bucket ORDER BY bucket`)
     .all(bucketMs, bucketMs, ...params);
   const topIps = db.prepare(`WITH ranked AS (
     SELECT *, ROW_NUMBER() OVER (PARTITION BY ip ORDER BY occurred_at DESC, id DESC) position
@@ -259,13 +269,36 @@ export function queryDashboard(db, filters) {
     MAX(occurred_at) last_seen FROM ranked GROUP BY ip
     ORDER BY risk DESC, requests DESC LIMIT 10`).all(...params);
   const topPaths = db.prepare(`SELECT path, COUNT(*) requests, SUM(status >= 400) failures,
-    MAX(risk_score) risk FROM events WHERE ${clause} GROUP BY path ORDER BY requests DESC LIMIT 10`).all(...params);
+    SUM(status >= 500) server_errors, SUM(classification = 'scanner') threats,
+    SUM(classification IN ('robot', 'automation')) automated,
+    ROUND(AVG(request_ms)) avg_ms, MAX(request_ms) max_ms,
+    MAX(risk_score) risk FROM events WHERE ${clause} GROUP BY path ORDER BY requests DESC LIMIT 12`).all(...params);
   const classifications = db.prepare(`SELECT classification name, COUNT(*) count FROM events WHERE ${clause} GROUP BY classification ORDER BY count DESC`).all(...params);
+  const statusCodes = db.prepare(`SELECT status, COUNT(*) count FROM events WHERE ${clause} GROUP BY status ORDER BY count DESC LIMIT 12`).all(...params);
+  const topAgents = db.prepare(`SELECT COALESCE(NULLIF(bot_name, ''), NULLIF(user_agent, ''), 'Client non identifie') agent,
+    classification, COUNT(*) requests, COUNT(DISTINCT ip) origins, MAX(occurred_at) last_seen
+    FROM events WHERE ${clause} AND classification IN ('robot', 'automation')
+    GROUP BY agent, classification ORDER BY requests DESC LIMIT 12`).all(...params);
+  const topCountries = db.prepare(`SELECT COALESCE(NULLIF(country, ''), 'ZZ') country, COUNT(*) requests,
+    COUNT(DISTINCT ip) origins FROM events WHERE ${clause} GROUP BY country ORDER BY requests DESC LIMIT 12`).all(...params);
+  const latencyBuckets = db.prepare(`SELECT CASE
+      WHEN request_ms < 100 THEN '< 100 ms' WHEN request_ms < 250 THEN '100-249 ms'
+      WHEN request_ms < 500 THEN '250-499 ms' WHEN request_ms < 1000 THEN '500-999 ms'
+      WHEN request_ms < 3000 THEN '1-3 s' ELSE '> 3 s' END bucket, COUNT(*) count
+    FROM events WHERE ${clause} GROUP BY bucket ORDER BY MIN(request_ms)`).all(...params);
   const recent = db.prepare(`SELECT id, occurred_at, host, ip,
     (SELECT label FROM ip_tags WHERE ip_tags.ip = events.ip) label,
     country, method, path, status, request_ms, user_agent, classification, bot_name, risk_score
     FROM events WHERE ${clause} ORDER BY occurred_at DESC LIMIT 30`).all(...params);
-  return { start, bucketMs, summary, timeline, topIps, topPaths, classifications, recent };
+  const recentBy = (condition) => db.prepare(`SELECT id, occurred_at, host, ip,
+    (SELECT label FROM ip_tags WHERE ip_tags.ip = events.ip) label,
+    country, method, path, status, request_ms, user_agent, classification, bot_name, risk_score
+    FROM events WHERE ${clause} AND ${condition} ORDER BY occurred_at DESC LIMIT 30`).all(...params);
+  return { start, bucketMs, summary, timeline, topIps, topPaths, classifications, statusCodes,
+    topAgents, topCountries, latencyBuckets, recent,
+    recentErrors: recentBy('status >= 500'), recentSlow: recentBy('request_ms >= 1000'),
+    recentThreats: recentBy("classification = 'scanner'"),
+    recentAutomation: recentBy("classification IN ('robot', 'automation')") };
 }
 
 export function queryMapPoints(db, filters) {

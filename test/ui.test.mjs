@@ -20,7 +20,7 @@ test('la page ne recharge plus globalement toutes les trente secondes', () => {
 test('le journal expose le domaine et les commandes de tri', () => {
   assert.match(app, /data-event-sort/);
   assert.match(app, /site-badge/);
-  assert.match(app, /sort: state\.eventSort/);
+  assert.match(app, /eventSort/);
 });
 
 test('le graphique expose cinq series, des axes et des infobulles accessibles', () => {
@@ -55,7 +55,7 @@ test('la carte utilise une periode visuelle et sa legende comme filtre', () => {
   assert.match(html, /id="period-dialog"/);
   assert.match(server, /normalizeRange\(url\.searchParams\.get\('range'\)\)/);
   assert.match(app, /data-map-classification/);
-  assert.match(app, /filterHome\.hidden = state\.view === 'overview'/);
+  assert.match(app, /filterHome\.hidden = true/);
   assert.doesNotMatch(app, /map-filter-slot[\s\S]{0,200}append\(filterBar\)/);
 });
 
@@ -88,8 +88,17 @@ test('le compteur de carte ouvre le classement des pays', () => {
 
 test('l accueil se limite aux indicateurs puis a la carte', () => {
   assert.match(app, /if \(showMap\) return `\$\{metrics\}\$\{mapPanel\(\)\}`/);
-  assert.match(app, /traffic-layout/);
-  assert.match(app, /ip-view-layout/);
+  assert.match(app, /subject-grid/);
+  for (const view of ['trafficView', 'errorsView', 'latencyView', 'threatsView', 'automationView', 'ipView']) assert.match(app, new RegExp(`function ${view}`));
+});
+
+test('les six tuiles ouvrent six pages metier sans les anciens filtres globaux', () => {
+  for (const route of ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins']) {
+    assert.match(html, new RegExp(`data-view="${route}"`));
+  }
+  assert.match(app, /function periodNavigator/);
+  assert.match(app, /data-subject-custom/);
+  assert.match(html, /id="filters-home" hidden/);
 });
 
 test('chaque indicateur expose une explication au survol et au clavier', () => {

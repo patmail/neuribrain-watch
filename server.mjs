@@ -301,7 +301,9 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === '/api/dashboard') {
       const dashboard = queryDashboard(database.raw, filters(url));
       dashboard.topIps = dashboard.topIps.map((item) => ({ ...item, client: parseClient(item.user_agent), location: config.demoMode ? demoLocation(item.ip) : geoLocator.lookup(item.ip) }));
-      dashboard.recent = dashboard.recent.map((event) => ({ ...event, client: parseClient(event.user_agent) }));
+      for (const key of ['recent', 'recentErrors', 'recentSlow', 'recentThreats', 'recentAutomation']) {
+        dashboard[key] = dashboard[key].map((event) => ({ ...event, client: parseClient(event.user_agent) }));
+      }
       return json(response, 200, dashboard);
     }
     if (url.pathname === '/api/map') {
