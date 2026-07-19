@@ -20,6 +20,52 @@ function randomFactory(seed = 0x5eed1234) {
   return () => ((value = (value * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
+function gaussian(value, center, width) {
+  return Math.exp(-0.5 * ((value - center) / width) ** 2);
+}
+
+// L'année de démonstration doit raconter une histoire, pas produire un fond statistique plat.
+// Les vagues restent déterministes afin que captures, tests et analyses soient reproductibles.
+export function annualTrafficProfile(ageDays) {
+  const recency = 0.72 + 0.75 * (1 - ageDays / 365);
+  const seasonality = 1 + 0.18 * Math.sin((ageDays / 365) * Math.PI * 4 + 0.6);
+  const weight = Math.max(0.22,
+    recency * seasonality
+    + 1.15 * gaussian(ageDays, 42, 4)
+    + 0.72 * gaussian(ageDays, 84, 7)
+    + 1.35 * gaussian(ageDays, 142, 4)
+    + 0.86 * gaussian(ageDays, 214, 8)
+    + 1.25 * gaussian(ageDays, 278, 5)
+    + 0.72 * gaussian(ageDays, 330, 4)
+    - 0.52 * gaussian(ageDays, 181, 11));
+
+  return {
+    weight,
+    scannerRate: 0.006 + 0.34 * gaussian(ageDays, 330, 4),
+    robotRate: 0.13 + 0.48 * gaussian(ageDays, 278, 6),
+    automationRate: 0.055 + 0.38 * gaussian(ageDays, 214, 9),
+    errorRate: 0.007 + 0.29 * gaussian(ageDays, 142, 5)
+  };
+}
+
+function annualAgeSampler(random) {
+  const weights = Array.from({ length: 365 }, (_, ageDays) => annualTrafficProfile(ageDays + 0.5).weight);
+  const cumulative = [];
+  let total = 0;
+  for (const weight of weights) cumulative.push(total += weight);
+  return () => {
+    const target = random() * total;
+    let low = 0;
+    let high = cumulative.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (target < cumulative[middle]) high = middle;
+      else low = middle + 1;
+    }
+    return low + random();
+  };
+}
+
 function documentationIp(pool, index) {
   const octet = 1 + (index % 250);
   return pool === 0 ? `192.0.2.${octet}` : pool === 1 ? `198.51.100.${octet}` : `203.0.113.${octet}`;
@@ -168,18 +214,24 @@ function addScenarioEvents(events, scenario, random, scale) {
 
 export function seedDemoData(database, baselineCount = 260_000, now = Date.now(), options = {}) {
   const random = randomFactory();
+  const sampleAgeDays = annualAgeSampler(random);
   const scenarioScale = Number.isFinite(options.scenarioScale) ? Math.max(0.001, options.scenarioScale) : 1;
   const events = [];
   for (let index = 0; index < baselineCount; index += 1) {
     const pool = index % 3;
     const ip = documentationIp(pool, index % 108);
-    const robot = random() < 0.16;
-    const automation = !robot && random() < 0.08;
-    const userAgent = robot ? botAgents[index % botAgents.length] : automation ? (index % 2 ? 'curl/8.7.1' : 'python-requests/2.32') : browserAgents[index % browserAgents.length];
-    const occurredAt = now - Math.floor(random() * 364.5 * DAY);
-    const path = normalPaths[Math.floor(random() * normalPaths.length)];
+    const ageDays = sampleAgeDays();
+    const profile = annualTrafficProfile(ageDays);
+    const natureRoll = random();
+    const scanner = natureRoll < profile.scannerRate;
+    const robot = !scanner && natureRoll < profile.scannerRate + profile.robotRate;
+    const automation = !scanner && !robot && natureRoll < profile.scannerRate + profile.robotRate + profile.automationRate;
+    const error = !scanner && !robot && !automation && natureRoll < profile.scannerRate + profile.robotRate + profile.automationRate + profile.errorRate;
+    const userAgent = scanner ? 'masscan/1.3' : robot ? botAgents[index % botAgents.length] : automation ? (index % 2 ? 'curl/8.7.1' : 'python-requests/2.32') : browserAgents[index % browserAgents.length];
+    const occurredAt = now - Math.floor(ageDays * DAY);
+    const path = scanner ? scannerPaths[index % scannerPaths.length] : normalPaths[Math.floor(random() * normalPaths.length)];
     const statusRoll = random();
-    const status = statusRoll < 0.007 ? 503 : statusRoll < 0.035 ? 404 : 200;
+    const status = scanner ? (index % 17 === 0 ? 429 : 404) : error ? (index % 2 ? 502 : 503) : statusRoll < 0.028 ? 404 : 200;
     events.push(makeEvent({ occurredAt, host: random() < 0.7 ? 'neuribrain.com' : 'truemoment.fr', ip, country: countries[index % countries.length], method: random() < 0.035 ? 'POST' : 'GET', path, status, bytes: 420 + Math.floor(random() * 38_000), requestMs: 4 + Math.floor(random() * 145), userAgent, cfRay: `demo-baseline-${index}` }));
   }
 
@@ -197,7 +249,7 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
   }
 
   const catalog = scenarios.map(({ analysis, count, actualCount, ...scenario }) => ({ ...scenario, eventCount: actualCount, analysisAvailable: true }));
-  database.setMeta('demo_dataset_version', '2');
+  database.setMeta('demo_dataset_version', '3');
   database.setMeta('demo_generated_at', now);
   database.setMeta('demo_event_count', events.length);
   database.setMeta('demo_scenarios', JSON.stringify(catalog));

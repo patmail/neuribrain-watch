@@ -4,7 +4,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase, queryDashboard } from '../src/database.mjs';
-import { seedDemoData } from '../scripts/seed-demo-lib.mjs';
+import { annualTrafficProfile, seedDemoData } from '../scripts/seed-demo-lib.mjs';
+
+test('le profil annuel comporte des vagues et des incidents historiques distincts', () => {
+  const quiet = annualTrafficProfile(181);
+  const humanWave = annualTrafficProfile(42);
+  const outage = annualTrafficProfile(142);
+  const automation = annualTrafficProfile(214);
+  const robot = annualTrafficProfile(278);
+  const scanner = annualTrafficProfile(330);
+
+  assert.ok(humanWave.weight > quiet.weight * 2);
+  assert.ok(outage.errorRate > 0.25);
+  assert.ok(automation.automationRate > 0.4);
+  assert.ok(robot.robotRate > 0.55);
+  assert.ok(scanner.scannerRate > 0.3);
+});
 
 test('le jeu de demonstration contient six scénarios et leurs analyses IA', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-demo-'));
