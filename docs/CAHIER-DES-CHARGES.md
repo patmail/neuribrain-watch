@@ -259,6 +259,21 @@ une validation applicative.
 - conservation configurable ;
 - notification interne en priorité, sans dépendance e-mail pour le MVP.
 
+Le message d'accueil proactif doit provenir du dernier rapport terminé et mémorisé. Watch ne doit
+jamais écrire « GPT a vérifié » à partir d'un simple seuil local sans le signaler. En l'absence de
+rapport IA valide, l'interface affiche « Veille déterministe active » et conserve un style neutre.
+La démo publique peut utiliser des rapports GPT synthétiques préchargés, clairement identifiés
+comme données de démonstration.
+
+Deux modes d'exécution sont prévus :
+
+- production autonome : worker serveur dédié et API OpenAI, solution par défaut, observable et
+  indépendante du poste de Pat ;
+- démonstration/expérimentation : tâche planifiée Codex ou `codex exec` en lecture seule, avec
+  JSON d'entrée borné et JSON Schema de sortie. Une tâche desktop exige que le PC et l'application
+  restent allumés ; l'authentification Codex non interactive est traitée comme un secret et ne
+  transite jamais dans Watch.
+
 ### 7.4 Maîtrise des coûts
 
 - calcul déterministe des anomalies avant tout appel GPT ;
