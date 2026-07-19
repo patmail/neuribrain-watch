@@ -699,6 +699,16 @@ function latencyView(data) {
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Temps de réponse dans le temps', `Moyenne et pointe par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'avg_ms', label: 'Moyenne', className: 'automation' }, { key: 'max_ms', label: 'Pointe', className: 'error' }], 'millisecondes'))}</div><div class="subject-aside">${panel('Distribution des réponses', 'Du plus rapide au plus lent', compactBars(data.latencyBuckets, (item) => `<span>${esc(item.bucket)}</span>`, (item) => item.count, 'automation'))}${panel('Chemins les plus lents', 'Temps moyen observé', compactBars(slowPaths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.avg_ms, 'automation'))}</div></div>${detailEvents('Dernières requêtes lentes', 'Temps de réponse supérieur ou égal à une seconde', data.recentSlow)}`;
 }
 
+function renderSubjectView(name, data) {
+  if (name === 'traffic') return trafficView(data);
+  if (name === 'errors') return errorsView(data);
+  if (name === 'latency') return latencyView(data);
+  if (name === 'threats') return threatsView(data, data.recentThreats);
+  if (name === 'automation') return automationView(data, data.recentAutomation);
+  if (name === 'origins') return ipView(data);
+  return '';
+}
+
 async function systemView() {
   const data = await api('/api/system');
   const availableMemory = data.memory.available ?? data.memory.free;
@@ -738,12 +748,7 @@ async function load() {
         updateCountryRanking(mapData);
         renderWorldMap(mapData);
       }
-      else if (state.view === 'traffic') view.innerHTML = trafficView(state.dashboard);
-      else if (state.view === 'errors') view.innerHTML = errorsView(state.dashboard);
-      else if (state.view === 'latency') view.innerHTML = latencyView(state.dashboard);
-      else if (state.view === 'threats') view.innerHTML = threatsView(state.dashboard, state.dashboard.recentThreats);
-      else if (state.view === 'automation') view.innerHTML = automationView(state.dashboard, state.dashboard.recentAutomation);
-      else if (state.view === 'origins') view.innerHTML = ipView(state.dashboard);
+      else view.innerHTML = renderSubjectView(state.view, state.dashboard);
     }
     activateIcons();
     if (state.focus) {
@@ -875,7 +880,9 @@ async function openIp(ip) {
 
 let liveRefreshBusy = false;
 async function refreshLiveData() {
-  if (liveRefreshBusy || !state.session?.demo || !['overview', 'traffic'].includes(state.view) || document.hidden) return;
+  const subjectViews = ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'];
+  const subjectLive = subjectViews.includes(state.view) && state.range === '1h';
+  if (liveRefreshBusy || !state.session?.demo || (!subjectLive && state.view !== 'overview') || document.hidden) return;
   liveRefreshBusy = true;
   try {
     const requests = [api(`/api/dashboard?${query()}`)];
@@ -883,6 +890,14 @@ async function refreshLiveData() {
     const [dashboard, mapData] = await Promise.all(requests);
     state.dashboard = dashboard;
     updateAiWatch();
+    if (subjectLive) {
+      const detailWasOpen = Boolean(view.querySelector('.subject-events[open]'));
+      view.innerHTML = renderSubjectView(state.view, dashboard);
+      if (detailWasOpen) view.querySelector('.subject-events')?.setAttribute('open', '');
+      activateIcons();
+      document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
+      return;
+    }
     const s = dashboard.summary, tones = metricTones(dashboard);
     const signals = dashboardSignals(dashboard);
     const values = {
@@ -931,6 +946,7 @@ async function refreshLiveData() {
 function setView(name) {
   state.view = titles[name] ? name : 'overview'; location.hash = state.view;
   if (state.view === 'overview') { state.host = ''; state.search = ''; }
+  else state.classifications = [...allClassifications];
   document.body.classList.toggle('overview-view', state.view === 'overview');
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
