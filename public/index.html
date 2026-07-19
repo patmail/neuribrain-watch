@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
-  <link rel="stylesheet" href="/vendor/leaflet.css?v=20260715-8">
-  <link rel="stylesheet" href="/styles.css?v=20260719-1">
+  <link rel="stylesheet" href="vendor/leaflet.css?v=20260715-8">
+  <link rel="stylesheet" href="styles.css?v=20260719-2">
 </head>
 <body>
   <div class="app-shell">
@@ -38,7 +38,7 @@
         <div class="top-actions">
           <button class="icon-button" id="refresh" type="button" title="Actualiser" aria-label="Actualiser"><i data-lucide="refresh-cw"></i></button>
           <button class="identity" type="button" title="Session Cloudflare Access">
-            <span class="avatar">P</span><span><strong id="identity-name">Pat</strong><small>Acces prive</small></span>
+            <span class="avatar">P</span><span><strong id="identity-name">Pat</strong><small id="identity-mode">Acces prive</small></span>
           </button>
         </div>
       </header>
@@ -51,7 +51,7 @@
         </section>
 
         <section class="filters" aria-label="Filtres">
-          <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option></select></label>
+          <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option><option value="365d">1 an</option></select></label>
           <label><span>Site</span><select id="host"><option value="">Tous les sites</option><option value="neuribrain.com">neuribrain.com</option><option value="truemoment.fr">truemoment.fr</option></select></label>
           <fieldset class="nature-filter">
             <legend>Nature</legend>
@@ -77,8 +77,8 @@
     <div id="dialog-content"></div>
   </dialog>
 
-  <script src="/vendor/lucide.js"></script>
-  <script src="/vendor/map.js?v=20260715-8"></script>
-  <script type="module" src="/app.js?v=20260719-1"></script>
+  <script src="vendor/lucide.js"></script>
+  <script src="vendor/map.js?v=20260715-8"></script>
+  <script type="module" src="app.js?v=20260719-2"></script>
 </body>
 </html>

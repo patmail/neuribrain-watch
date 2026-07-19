@@ -8,6 +8,7 @@ const number = new Intl.NumberFormat('fr-FR');
 const bytes = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 const countries = new Intl.DisplayNames(['fr'], { type: 'region' });
 const deviceLabels = { desktop: 'PC', mobile: 'Mobile', tablet: 'Tablette', technical: 'Client technique', unknown: 'Inconnu' };
+const appBase = new URL('.', document.baseURI).pathname.replace(/\/$/, '');
 
 function esc(value) { return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]); }
 function fmtDate(value, options = {}) {
@@ -41,7 +42,8 @@ function query(extra = {}) {
 async function api(path, options = {}) {
   const headers = { accept: 'application/json', ...(options.headers || {}) };
   if (options.method && !['GET', 'HEAD'].includes(options.method)) headers['x-csrf-token'] = state.session?.csrfToken || '';
-  const response = await fetch(path, { ...options, headers, cache: 'no-store' });
+  const endpoint = path.startsWith('/api/') ? `${appBase}${path}` : path;
+  const response = await fetch(endpoint, { ...options, headers, cache: 'no-store' });
   if (!response.ok) {
     let detail = '';
     try { detail = String((await response.json())?.error || '').slice(0, 160); } catch {}
@@ -101,7 +103,8 @@ function eventRows(events, analyzable = false, sortable = false) {
     const cached = Boolean(event.analysis_cached);
     const label = cached ? 'Voir' : 'Analyser';
     const title = cached ? 'Voir l’analyse mémorisée' : 'Analyser cette requête avec Bernard';
-    return `<button class="analysis-button ${cached ? 'cached' : ''}" type="button" data-analysis-event="${esc(event.id)}" ${state.session?.analyst?.configured ? '' : 'disabled'} title="${title}"><i data-lucide="${cached ? 'file-search' : 'sparkles'}"></i><span>${label}</span></button>`;
+    const enabled = state.session?.analyst?.configured && (!state.session?.demo || cached);
+    return `<button class="analysis-button ${cached ? 'cached' : ''}" type="button" data-analysis-event="${esc(event.id)}" ${enabled ? '' : 'disabled'} title="${title}"><i data-lucide="${cached ? 'file-search' : 'sparkles'}"></i><span>${label}</span></button>`;
   };
   const analysisCell = (event) => analyzable ? `<td>${analysisButton(event)}</td>` : '';
   const analysisMobile = (event) => analyzable ? analysisButton(event) : '';
@@ -131,7 +134,7 @@ function renderAnalysisReport(payload, target) {
     <div class="analysis-grid"><section><h3>Faits déterminants</h3>${analysisList(report.facts)}</section><section><h3>Contradictions</h3>${analysisList(report.contradictions)}</section><section><h3>Hypothèses</h3>${analysisList(report.hypotheses)}</section><section><h3>Contexte réseau</h3><p>${esc(report.network_context)}</p></section></div>
     <div class="analysis-conclusion"><section><h3>Impact observé</h3><p>${esc(report.impact)}</p></section><section><h3>Action recommandée</h3><p>${esc(report.recommendation)}</p></section></div>
     <details><summary>Limites de l’analyse</summary>${analysisList(report.limitations)}</details>${sources}
-    <footer><span>${payload.cached ? 'Analyse mémorisée' : 'Nouvelle analyse'} · ${esc(payload.model)} · ${number.format(payload.usage?.total_tokens || 0)} jetons</span><button class="command-button" type="button" ${refresh}><i data-lucide="refresh-cw"></i>Actualiser l’analyse</button></footer>
+    <footer><span>${payload.cached ? 'Analyse mémorisée' : 'Nouvelle analyse'} · ${esc(payload.model)} · ${number.format(payload.usage?.total_tokens || 0)} jetons</span>${state.session?.demo ? '<span>Démonstration en lecture seule</span>' : `<button class="command-button" type="button" ${refresh}><i data-lucide="refresh-cw"></i>Actualiser l’analyse</button>`}</footer>
   </div>`;
 }
 
@@ -322,7 +325,8 @@ async function load() {
   try {
     if (!state.session) state.session = await api('/api/session');
     document.querySelector('#identity-name').textContent = state.session.identity.name || 'Pat';
-    updateSync(state.session.collector);
+    document.querySelector('#identity-mode').textContent = state.session.demo ? 'Demo publique' : 'Acces prive';
+    updateSync(state.session.collector, state.session.demo);
     if (state.view === 'system') view.innerHTML = await systemView();
     else {
       const requests = [api(`/api/dashboard?${query()}`)];
@@ -346,8 +350,17 @@ async function load() {
   }
 }
 
-function updateSync(collector) {
+function updateSync(collector, demo = false) {
   const banner = document.querySelector('#sync-banner');
+  if (demo) {
+    banner.className = 'sync-banner';
+    document.querySelector('#sync-title').textContent = 'Données de démonstration';
+    document.querySelector('#sync-detail').textContent = 'Un an de trafic synthétique, sans donnée personnelle ni secret de production';
+    document.querySelector('#sync-time').textContent = 'LECTURE SEULE';
+    document.querySelector('#side-status').textContent = 'Mode démonstration';
+    document.querySelector('#side-updated').textContent = 'Scénario synthétique';
+    return;
+  }
   const healthy = collector.status === 'synced';
   banner.className = `sync-banner ${collector.status === 'error' ? 'error' : healthy ? '' : 'warning'}`;
   document.querySelector('#sync-title').textContent = healthy ? 'Journaux synchronises' : collector.status === 'error' ? 'Collecte interrompue' : 'Collecteur en attente';
@@ -370,19 +383,19 @@ async function openIp(ip) {
     const coordinates = Number.isFinite(location?.latitude) && Number.isFinite(location?.longitude) ? `${Number(location.latitude).toFixed(2)}, ${Number(location.longitude).toFixed(2)}` : 'Non disponibles';
     const paths = data.paths.length ? `<div class="distribution">${data.paths.map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill" style="width:${Math.max(4, item.requests / data.paths[0].requests * 100)}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>` : '<div class="empty compact">Aucun chemin</div>';
     const agents = data.agents.map((agent) => `<div class="agent-row"><div><strong>${esc(deviceName(agent.client))}</strong><small>${esc(deviceDetail(agent.client))}</small><code>${esc(agent.user_agent || 'vide')}</code></div><strong>${number.format(agent.requests)}</strong></div>`).join('');
-    const tagEditor = `<form class="tag-editor" id="ip-tag-form"><label><span>Nom de cette IP</span><input id="ip-tag-input" type="text" maxlength="80" autocomplete="off" placeholder="Ex. Pat, téléphone de Pat" value="${esc(data.tag?.label || '')}"></label><div class="tag-actions"><button class="command-button primary" type="submit"><i data-lucide="save"></i>Enregistrer</button>${data.tag ? '<button class="command-button" id="ip-tag-delete" type="button"><i data-lucide="trash-2"></i>Retirer</button>' : ''}</div><p id="ip-tag-feedback">Le nom sera affiché sur tout l’historique associé à cette adresse exacte.</p></form>`;
+    const tagEditor = state.session?.demo ? '<div class="sync-banner"><div><strong>Démonstration publique</strong><span>Les données sont synthétiques et cette fiche est en lecture seule.</span></div></div>' : `<form class="tag-editor" id="ip-tag-form"><label><span>Nom de cette IP</span><input id="ip-tag-input" type="text" maxlength="80" autocomplete="off" placeholder="Ex. Pat, téléphone de Pat" value="${esc(data.tag?.label || '')}"></label><div class="tag-actions"><button class="command-button primary" type="submit"><i data-lucide="save"></i>Enregistrer</button>${data.tag ? '<button class="command-button" id="ip-tag-delete" type="button"><i data-lucide="trash-2"></i>Retirer</button>' : ''}</div><p id="ip-tag-feedback">Le nom sera affiché sur tout l’historique associé à cette adresse exacte.</p></form>`;
     const analystReady = state.session?.analyst?.configured;
     const ipAnalysisLabel = data.ipAnalysis ? (data.ipAnalysis.stale ? 'Actualiser l’IP' : 'Voir l’analyse IP') : 'Analyser l’IP';
-    const ipAnalysisButton = `<button class="command-button primary ip-analysis-command ${data.ipAnalysis ? 'cached' : ''}" type="button" data-analysis-ip="${esc(ip)}" data-analysis-range="${esc(state.range)}" ${analystReady ? '' : 'disabled'}><i data-lucide="scan-search"></i><span>${ipAnalysisLabel}</span></button>`;
+    const ipAnalysisButton = `<button class="command-button primary ip-analysis-command ${data.ipAnalysis ? 'cached' : ''}" type="button" data-analysis-ip="${esc(ip)}" data-analysis-range="${esc(state.range)}" ${analystReady && (!state.session?.demo || data.ipAnalysis) ? '' : 'disabled'}><i data-lucide="scan-search"></i><span>${ipAnalysisLabel}</span></button>`;
     const analystPanel = `<section class="panel analyst-panel" id="analyst-panel"><header class="panel-header"><div><h2>Analyse Bernard</h2><p>${analystReady ? 'Diagnostic global de l’IP et zoom par requête' : 'Clé API OpenAI à configurer'}</p></div>${ipAnalysisButton}</header><div class="panel-body" id="analysis-body">${analystReady ? '<div class="analysis-empty"><strong>Analyse toute l’IP</strong><span>Toutes les requêtes de la période contribuent au diagnostic. Tu peux aussi examiner une ligne précise avec les boutons Voir ou Analyser.</span></div>' : '<div class="analysis-error"><strong>Bernard n’est pas encore connecté</strong><span>La fonction sera disponible après la configuration sécurisée de la clé API.</span></div>'}</div><p class="analysis-disclosure">L’analyse IP utilise les agrégats complets de la période et un détail récent borné. Une analyse peut transmettre à OpenAI l’adresse, les User-Agents et les chemins expurgés. Aucun secret, cookie, corps ou paramètre d’URL n’est envoyé.</p></section>`;
-    const dangerZone = `<section class="danger-zone"><div><strong>Supprimer cette IP</strong><p>Efface ses ${number.format(s.requests)} événements et son éventuel nom. Les nouvelles requêtes de cette adresse pourront réapparaître.</p></div><button class="command-button danger" id="ip-delete-start" type="button"><i data-lucide="trash-2"></i>Supprimer</button><div class="delete-confirmation" id="ip-delete-confirmation" hidden><strong>Supprimer définitivement cette IP de la base Watch ?</strong><span><button class="command-button" id="ip-delete-cancel" type="button">Annuler</button><button class="command-button danger" id="ip-delete-confirm" type="button"><i data-lucide="trash-2"></i>Confirmer la suppression</button></span><small id="ip-delete-feedback"></small></div></section>`;
+    const dangerZone = state.session?.demo ? '' : `<section class="danger-zone"><div><strong>Supprimer cette IP</strong><p>Efface ses ${number.format(s.requests)} événements et son éventuel nom. Les nouvelles requêtes de cette adresse pourront réapparaître.</p></div><button class="command-button danger" id="ip-delete-start" type="button"><i data-lucide="trash-2"></i>Supprimer</button><div class="delete-confirmation" id="ip-delete-confirmation" hidden><strong>Supprimer définitivement cette IP de la base Watch ?</strong><span><button class="command-button" id="ip-delete-cancel" type="button">Annuler</button><button class="command-button danger" id="ip-delete-confirm" type="button"><i data-lucide="trash-2"></i>Confirmer la suppression</button></span><small id="ip-delete-feedback"></small></div></section>`;
     content.innerHTML = `${tagEditor}<section class="metrics ip-metrics">${metric('Requetes', number.format(s.requests), 'Sur la période', 'activity')}${metric('Appareil', deviceName(primaryClient), deviceDetail(primaryClient) || 'Non identifié', 'monitor-smartphone')}${metric('Localisation', locationName({ location, country: s.country }), `Coordonnées approx. ${coordinates}`, 'map-pin')}${metric('Risque', s.risk, `${number.format(s.scanners)} requetes suspectes`, 'gauge')}</section><div class="ip-detail-grid">${panel('Chemins principaux', 'Regroupés sur la période', paths)}${panel('Clients observés', 'User-Agent déclaratif et donc usurpable', agents || '<div class="empty compact">Aucun client</div>')}</div><div class="section-gap">${panel('Chronologie de cette IP', `${data.activity.length} dernières requêtes sur la période sélectionnée`, eventRows(data.activity, true))}</div><div class="section-gap">${analystPanel}</div><p class="geo-note">La ville et les coordonnées désignent une zone IP approximative, jamais une adresse physique. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>${dangerZone}`;
     activateIcons();
     const cachedEvent = analystReady ? data.activity.find((event) => event.analysis_cached) : null;
     if (analystReady) analyzeIp(ip, state.range, false, false).then((loaded) => {
       if (!loaded && cachedEvent) loadCachedAnalysis(cachedEvent.id);
     });
-    document.querySelector('#ip-tag-form').addEventListener('submit', async (event) => {
+    document.querySelector('#ip-tag-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const label = document.querySelector('#ip-tag-input').value.trim();
       const feedback = document.querySelector('#ip-tag-feedback');
@@ -403,16 +416,16 @@ async function openIp(ip) {
     });
     const deleteStart = document.querySelector('#ip-delete-start');
     const deleteConfirmation = document.querySelector('#ip-delete-confirmation');
-    deleteStart.addEventListener('click', () => {
+    deleteStart?.addEventListener('click', () => {
       deleteStart.hidden = true;
       deleteConfirmation.hidden = false;
       deleteConfirmation.scrollIntoView({ block: 'nearest' });
     });
-    document.querySelector('#ip-delete-cancel').addEventListener('click', () => {
+    document.querySelector('#ip-delete-cancel')?.addEventListener('click', () => {
       deleteConfirmation.hidden = true;
       deleteStart.hidden = false;
     });
-    document.querySelector('#ip-delete-confirm').addEventListener('click', async (event) => {
+    document.querySelector('#ip-delete-confirm')?.addEventListener('click', async (event) => {
       const feedback = document.querySelector('#ip-delete-feedback');
       event.currentTarget.disabled = true;
       feedback.textContent = 'Suppression en cours...';

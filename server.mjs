@@ -14,6 +14,7 @@ import { createGeoLocator } from './src/geo.mjs';
 import { createAnalyst } from './src/analyst.mjs';
 import { createAnalysisJobs } from './src/analysis-jobs.mjs';
 import { seedDemoData } from './scripts/seed-demo-lib.mjs';
+import { demoLocation, demoSystemStatus } from './src/demo.mjs';
 
 assertProductionConfig();
 const database = openDatabase(config.databasePath);
@@ -46,11 +47,11 @@ const analysisJobs = createAnalysisJobs({
   investigate: (target) => target.kind === 'event'
     ? queryEventInvestigation(database.raw, target.id)
     : queryIpInvestigation(database.raw, target.ip, target.range),
-  locate: (ip) => geoLocator.lookup(ip),
+  locate: (ip) => config.demoMode ? demoLocation(ip) : geoLocator.lookup(ip),
   keyOf: (target) => target.kind === 'event' ? `event:${target.id}` : `ip:${target.ip}:${target.range}`,
   onError: (error) => console.error('analysis-failed', error?.message || 'unknown')
 });
-collector.start();
+if (!config.demoMode) collector.start();
 
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
 const securityHeaders = {
@@ -68,7 +69,7 @@ function json(response, status, body) {
 }
 
 function filters(url) {
-  const range = ['1h', '6h', '24h', '7d', '30d', '90d'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '24h';
+  const range = ['1h', '6h', '24h', '7d', '30d', '90d', '365d'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '24h';
   const allowed = new Set(['human', 'unknown', 'robot', 'scanner', 'automation', 'error']);
   const classifications = [...new Set(url.searchParams.getAll('classification')
     .flatMap((value) => value.split(','))
@@ -182,6 +183,10 @@ const server = http.createServer(async (request, response) => {
     try { identity = await authenticate(request); }
     catch { return json(response, 401, { error: 'Acces refuse' }); }
 
+    if (config.demoMode && !['GET', 'HEAD'].includes(request.method)) {
+      return json(response, 405, { error: 'La demonstration publique est en lecture seule' });
+    }
+
     const analyzedIp = ipAnalysisRoute(url.pathname);
     if (analyzedIp && (request.method === 'GET' || request.method === 'POST')) {
       const range = filters(url).range;
@@ -273,17 +278,18 @@ const server = http.createServer(async (request, response) => {
 
     if (url.pathname === '/api/session') return json(response, 200, {
       identity, csrfToken, collector: collector.state, retentionDays: config.rawRetentionDays,
-      geolocation: geoLocator.available, analyst: { configured: analyst.configured, model: analyst.model }
+      geolocation: config.demoMode || geoLocator.available, demo: config.demoMode,
+      analyst: { configured: config.demoMode || analyst.configured, model: config.demoMode ? 'gpt-5.6-sol-demo' : analyst.model }
     });
     if (url.pathname === '/api/dashboard') {
       const dashboard = queryDashboard(database.raw, filters(url));
-      dashboard.topIps = dashboard.topIps.map((item) => ({ ...item, client: parseClient(item.user_agent), location: geoLocator.lookup(item.ip) }));
+      dashboard.topIps = dashboard.topIps.map((item) => ({ ...item, client: parseClient(item.user_agent), location: config.demoMode ? demoLocation(item.ip) : geoLocator.lookup(item.ip) }));
       dashboard.recent = dashboard.recent.map((event) => ({ ...event, client: parseClient(event.user_agent) }));
       return json(response, 200, dashboard);
     }
     if (url.pathname === '/api/map') {
       const points = queryMapPoints(database.raw, filters(url)).flatMap((item) => {
-        const location = geoLocator.lookup(item.ip);
+        const location = config.demoMode ? demoLocation(item.ip) : geoLocator.lookup(item.ip);
         if (!Number.isFinite(location?.latitude) || !Number.isFinite(location?.longitude)) return [];
         return [{ ...item, location, client: parseClient(item.user_agent) }];
       });
@@ -297,13 +303,13 @@ const server = http.createServer(async (request, response) => {
       const ip = routedIp;
       const result = queryIp(database.raw, ip, filters(url).range);
       if (result) {
-        result.location = geoLocator.lookup(ip);
+        result.location = config.demoMode ? demoLocation(ip) : geoLocator.lookup(ip);
         result.agents = result.agents.map((agent) => ({ ...agent, client: parseClient(agent.user_agent) }));
         result.activity = result.activity.map((event) => ({ ...event, label: result.tag?.label || '', client: parseClient(event.user_agent) }));
       }
       return result ? json(response, 200, result) : json(response, 404, { error: 'IP introuvable' });
     }
-    if (url.pathname === '/api/system') return json(response, 200, await getSystemStatus(config.databasePath));
+    if (url.pathname === '/api/system') return json(response, 200, config.demoMode ? demoSystemStatus() : await getSystemStatus(config.databasePath));
     if (url.pathname.startsWith('/api/')) return json(response, 404, { error: 'Introuvable' });
     return serveStatic(response, url.pathname);
   } catch (error) {
@@ -314,6 +320,7 @@ const server = http.createServer(async (request, response) => {
 });
 
 const pruneTimer = setInterval(() => {
+  if (config.demoMode) return;
   database.prune(Date.now() - config.rawRetentionDays * 86400e3);
   database.raw.exec('PRAGMA optimize');
 }, 86400e3);

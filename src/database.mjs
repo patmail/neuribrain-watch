@@ -172,7 +172,7 @@ export function openDatabase(databasePath) {
 }
 
 export function rangeStart(range, now = Date.now()) {
-  const durations = { '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3, '30d': 2592000e3, '90d': 7776000e3 };
+  const durations = { '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3, '30d': 2592000e3, '90d': 7776000e3, '365d': 31536000000 };
   return now - (durations[range] || durations['24h']);
 }
 
@@ -307,7 +307,7 @@ export function queryIpInvestigation(db, ip, range, now = Date.now()) {
     MIN(occurred_at) first_seen, MAX(occurred_at) last_seen
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY ${column}
     ORDER BY requests DESC LIMIT ?`).all(...args, limit);
-  const bucketMs = ['30d', '90d'].includes(range) ? 86_400_000 : 3_600_000;
+  const bucketMs = ['30d', '90d', '365d'].includes(range) ? 86_400_000 : 3_600_000;
   const timeline = db.prepare(`SELECT (occurred_at / ?) * ? bucket, COUNT(*) requests,
     SUM(classification = 'scanner') suspicious, SUM(status >= 400) http_errors
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY bucket ORDER BY bucket`)

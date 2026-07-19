@@ -24,6 +24,7 @@ export const config = Object.freeze({
   geoDatabasePath: path.resolve(process.env.OBSERVATORY_GEO_DB_PATH || path.join(path.dirname(databasePath), 'dbip-city-lite.mmdb')),
   logPath: path.resolve(process.env.OBSERVATORY_LOG_PATH || path.join(root, '.data', 'access.json.log')),
   authMode: process.env.OBSERVATORY_AUTH_MODE || 'access',
+  demoMode: process.env.OBSERVATORY_DEMO_MODE === 'true',
   accessTeamDomain: (process.env.OBSERVATORY_ACCESS_TEAM_DOMAIN || '').replace(/\/$/, ''),
   accessAudience: process.env.OBSERVATORY_ACCESS_AUD || '',
   allowedEmails: csv('OBSERVATORY_ALLOWED_EMAILS'),
@@ -42,4 +43,8 @@ export function assertProductionConfig(value = config) {
   if (value.authMode === 'access' && (!value.accessTeamDomain || !value.accessAudience || value.allowedEmails.length === 0)) {
     throw new Error('Configuration Cloudflare Access incomplete');
   }
+  if (value.demoMode && (value.authMode !== 'demo' || !value.seedDemo)) {
+    throw new Error('Le mode demo exige OBSERVATORY_AUTH_MODE=demo et OBSERVATORY_SEED_DEMO=true');
+  }
+  if (value.authMode === 'demo' && !value.demoMode) throw new Error('Authentification demo hors mode demo');
 }

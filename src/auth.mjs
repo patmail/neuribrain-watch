@@ -1,6 +1,9 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 export function createAuthenticator(config) {
+  if (config.authMode === 'demo') {
+    return async () => ({ email: 'demo@neuribrain.invalid', name: 'Visiteur', mode: 'demo' });
+  }
   if (config.authMode === 'disabled') {
     return async () => ({ email: 'local@neuribrain', name: 'Pat', mode: 'local' });
   }
