@@ -69,9 +69,12 @@ function activateIcons() {
 
 function metric(label, value, detail, icon, tone = '', help = detail, key = '') {
   const keys = { Requetes: 'total', 'IP distinctes': 'ips', Robots: 'robot', Suspects: 'scanner', 'Erreurs serveur': 'error', 'Temps moyen': 'latency' };
+  const targets = { total: ['traffic', ''], ips: ['ips', ''], robot: ['robots', 'robot'], scanner: ['events', 'scanner'], error: ['events', 'error'], latency: ['traffic', ''] };
   const metricKey = key || (state.renderingHome ? keys[label] : '');
   const metricTone = tone || (metricKey ? state.metricTones?.[metricKey] : '');
-  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
+  const target = metricKey ? targets[metricKey] : null;
+  const navigation = target ? `role="button" tabindex="0" data-metric-view="${target[0]}" ${target[1] ? `data-metric-classification="${target[1]}"` : ''} aria-label="${esc(label)}, ouvrir le detail"` : '';
+  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small>${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
 function metricTones(data) {
@@ -310,8 +313,38 @@ function overview(data, showMap = true, catalog = null) {
 
 function destroyMap() {
   if (!state.map) return;
+  if (state.mapPulseFrame) cancelAnimationFrame(state.mapPulseFrame);
   state.map.remove();
   state.map = null;
+  state.mapPulseFrame = null;
+}
+
+function worldGraticule() {
+  const features = [];
+  for (let longitude = -150; longitude <= 150; longitude += 30) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[longitude, -60], [longitude, 82]] } });
+  for (let latitude = -60; latitude <= 60; latitude += 30) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[-180, latitude], [180, latitude]] } });
+  return { type: 'FeatureCollection', features };
+}
+
+function animateMapPulses(map, features) {
+  const source = map?.getSource('live-pulses');
+  if (!source || !features.length) return;
+  if (state.mapPulseFrame) cancelAnimationFrame(state.mapPulseFrame);
+  source.setData({ type: 'FeatureCollection', features });
+  const startedAt = performance.now(), duration = 1800;
+  const frame = (now) => {
+    if (state.map !== map || !map.getLayer('live-pulse-rings')) return;
+    const progress = Math.min(1, (now - startedAt) / duration);
+    map.setPaintProperty('live-pulse-rings', 'circle-radius', 5 + progress * 25);
+    map.setPaintProperty('live-pulse-rings', 'circle-opacity', .7 * (1 - progress));
+    map.setPaintProperty('live-pulse-rings', 'circle-stroke-opacity', .9 * (1 - progress));
+    if (progress < 1) state.mapPulseFrame = requestAnimationFrame(frame);
+    else {
+      source.setData({ type: 'FeatureCollection', features: [] });
+      state.mapPulseFrame = null;
+    }
+  };
+  state.mapPulseFrame = requestAnimationFrame(frame);
 }
 
 function renderWorldMap(data) {
@@ -319,13 +352,16 @@ function renderWorldMap(data) {
   const container = document.querySelector('#world-map');
   if (!container || !toolkit?.maplibregl || !toolkit?.countries) return;
   const { maplibregl, countries, borders } = toolkit;
+  const widthFillZoom = Math.max(1.05, Math.log2(Math.max(640, container.clientWidth) / 512));
   const map = new maplibregl.Map({
-    container, center: [8, 20], zoom: 1.15, minZoom: 0.8, maxZoom: 8,
-    attributionControl: false, renderWorldCopies: false,
-    style: { version: 8, sources: { countries: { type: 'geojson', data: countries }, borders: { type: 'geojson', data: borders } }, layers: [
-      { id: 'ocean', type: 'background', paint: { 'background-color': '#dcecf4' } },
-      { id: 'land', type: 'fill', source: 'countries', paint: { 'fill-color': '#f7f8f4', 'fill-opacity': 1 } },
-      { id: 'borders', type: 'line', source: 'borders', paint: { 'line-color': '#71808b', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.65, 5, 1.35], 'line-opacity': 0.82 } }
+    container, center: [5, 20], zoom: widthFillZoom, minZoom: widthFillZoom, maxZoom: 7,
+    maxBounds: [[-179.8, -60], [179.8, 82]], attributionControl: false, renderWorldCopies: false,
+    dragRotate: false, pitchWithRotate: false,
+    style: { version: 8, sources: { countries: { type: 'geojson', data: countries }, borders: { type: 'geojson', data: borders }, graticule: { type: 'geojson', data: worldGraticule() } }, layers: [
+      { id: 'ocean', type: 'background', paint: { 'background-color': '#d9eaf2' } },
+      { id: 'graticule', type: 'line', source: 'graticule', paint: { 'line-color': '#9db6c3', 'line-width': 0.55, 'line-opacity': 0.3 } },
+      { id: 'land', type: 'fill', source: 'countries', paint: { 'fill-color': '#f8f8f3', 'fill-opacity': 1 } },
+      { id: 'borders', type: 'line', source: 'borders', paint: { 'line-color': '#667985', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.7, 5, 1.35], 'line-opacity': 0.76 } }
     ] }
   });
   state.map = map;
@@ -333,11 +369,13 @@ function renderWorldMap(data) {
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Natural Earth · rendu local' }));
   const colors = { unknown: '#13875b', human: '#13875b', robot: '#6941c6', scanner: '#c23b3b', automation: '#a95d00', error: '#7a4242' };
   const points = Array.isArray(data?.points) ? data.points : [];
+  state.mapPointRequests = new Map(points.map((point) => [point.ip, Number(point.requests)]));
   const geojson = { type: 'FeatureCollection', features: points.map((point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [point.location.longitude, point.location.latitude] }, properties: {
     ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk),
     color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
   } })) };
   map.on('load', () => {
+    map.touchZoomRotate?.disableRotation();
     const demoMarkers = Boolean(state.session?.demo);
     map.addSource('traffic', { type: 'geojson', data: geojson, cluster: !demoMarkers, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
       human_count: ['+', ['case', ['==', ['get', 'classification'], 'unknown'], 1, 0]],
@@ -346,6 +384,7 @@ function renderWorldMap(data) {
       automation_count: ['+', ['case', ['==', ['get', 'classification'], 'automation'], 1, 0]],
       error_count: ['+', ['case', ['==', ['get', 'classification'], 'error'], 1, 0]]
     } });
+    map.addSource('live-pulses', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const singleColor = state.classifications.length === 1 ? colors[state.classifications[0]] : null;
     const clusterColor = singleColor || ['case',
       ['all', ['>=', ['get', 'human_count'], ['get', 'robot_count']], ['>=', ['get', 'human_count'], ['get', 'scanner_count']], ['>=', ['get', 'human_count'], ['get', 'automation_count']], ['>=', ['get', 'human_count'], ['get', 'error_count']]], colors.unknown,
@@ -362,6 +401,10 @@ function renderWorldMap(data) {
       'circle-radius': demoMarkers
         ? ['interpolate', ['linear'], ['get', 'requests'], 1, 3, 50, 4.5, 250, 6.5, 1000, 9]
         : ['interpolate', ['linear'], ['get', 'requests'], 1, 6, 50, 10, 250, 15, 1000, 20]
+    } });
+    map.addLayer({ id: 'live-pulse-rings', type: 'circle', source: 'live-pulses', paint: {
+      'circle-color': ['get', 'color'], 'circle-radius': 5, 'circle-opacity': .7,
+      'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 2, 'circle-stroke-opacity': .9
     } });
     map.on('click', 'traffic-clusters', async (event) => {
       const feature = map.queryRenderedFeatures(event.point, { layers: ['traffic-clusters'] })[0];
@@ -593,7 +636,10 @@ async function refreshLiveData() {
       const geojson = { type: 'FeatureCollection', features: mapData.points.map((point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [point.location.longitude, point.location.latitude] }, properties: {
         ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk), color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
       } })) };
+      const pulseFeatures = geojson.features.filter((feature) => Number(feature.properties.requests) > Number(state.mapPointRequests?.get(feature.properties.ip) || 0));
       state.map?.getSource('traffic')?.setData(geojson);
+      state.mapPointRequests = new Map(mapData.points.map((point) => [point.ip, Number(point.requests)]));
+      animateMapPulses(state.map, pulseFeatures);
       const count = document.querySelector('#map-count');
       if (count) count.textContent = `${number.format(mapData.points.length)} origine${mapData.points.length > 1 ? 's' : ''} · live`;
     }
@@ -607,6 +653,7 @@ async function refreshLiveData() {
 
 function setView(name) {
   state.view = titles[name] ? name : 'overview'; location.hash = state.view;
+  document.body.classList.toggle('overview-view', state.view === 'overview');
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
   syncClassificationControls();
@@ -668,6 +715,13 @@ document.querySelector('#ai-history').addEventListener('click', async () => {
 });
 document.querySelector('#history-close').addEventListener('click', () => document.querySelector('#history-dialog').close());
 document.addEventListener('click', (event) => {
+  const metricLink = event.target.closest('[data-metric-view]');
+  if (metricLink && !event.target.closest('.metric-help')) {
+    const classification = metricLink.dataset.metricClassification;
+    if (classification) state.classifications = [classification];
+    setView(metricLink.dataset.metricView);
+    return;
+  }
   const scenarioButton = event.target.closest('[data-demo-scenario]');
   if (scenarioButton) { exploreScenario(scenarioButton.dataset.demoScenario); return; }
   const sortButton = event.target.closest('[data-event-sort]');
@@ -684,6 +738,14 @@ document.addEventListener('click', (event) => {
   if (ipAnalysisButton) { analyzeIp(ipAnalysisButton.dataset.analysisIp, ipAnalysisButton.dataset.analysisRange || state.range, ipAnalysisButton.dataset.analysisRefresh === 'true'); return; }
   const ipButton = event.target.closest('[data-ip]');
   if (ipButton) openIp(ipButton.dataset.ip);
+});
+document.addEventListener('keydown', (event) => {
+  const metricLink = event.target.matches?.('[data-metric-view]') ? event.target : null;
+  if (!metricLink || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  const classification = metricLink.dataset.metricClassification;
+  if (classification) state.classifications = [classification];
+  setView(metricLink.dataset.metricView);
 });
 function showChartTooltip(target) {
   const shell = target.closest('.chart-shell'), tooltip = shell?.querySelector('.chart-tooltip');

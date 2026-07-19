@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const css = fs.readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
 
 test('les natures visibles sont selectionnees par defaut', () => {
   const inputs = [...html.matchAll(/name="classification"[^>]*>/g)].map((match) => match[0]);
@@ -85,4 +86,20 @@ test('la demonstration actualise uniquement les donnees visibles en direct', () 
   assert.doesNotMatch(app, /refreshLiveData[\s\S]{0,2500}load\(\)/);
   assert.match(app, /tone-warning/);
   assert.match(app, /tone-critical/);
+});
+
+test('la carte live est bornee et anime les nouvelles requetes', () => {
+  assert.match(app, /maxBounds: \[\[-179\.8, -60\], \[179\.8, 82\]\]/);
+  assert.match(app, /renderWorldCopies: false/);
+  assert.match(app, /live-pulse-rings/);
+  assert.match(app, /animateMapPulses\(state\.map, pulseFeatures\)/);
+  assert.match(app, /worldGraticule/);
+});
+
+test('l accueil desktop tient dans le viewport et ses indicateurs sont navigables', () => {
+  assert.match(css, /body\.overview-view \{ overflow: hidden; \}/);
+  assert.match(css, /height: calc\(100vh - 76px\)/);
+  assert.match(app, /data-metric-view/);
+  assert.match(app, /data-metric-classification/);
+  assert.match(app, /document\.body\.classList\.toggle\('overview-view'/);
 });

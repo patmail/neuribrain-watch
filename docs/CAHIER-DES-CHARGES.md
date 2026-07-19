@@ -52,6 +52,41 @@ actions prudentes, sans imposer un SIEM coûteux et sans envoyer des journaux br
 - remplacement complet d'un SIEM d'entreprise ;
 - ouverture du dashboard de production aux jurys ou au public.
 
+### 2.4 Positionnement concurrentiel vérifié
+
+Le marché couvre déjà trois familles de besoins :
+
+- les hébergeurs fournissent surtout les métriques d'infrastructure, les seuils et les alertes ;
+- GoAccess, Loki, Grafana, Graylog et OpenSearch savent explorer ou agréger les journaux ;
+- CrowdSec sait détecter des comportements hostiles et appliquer des remédiations.
+
+Watch ne doit donc pas se présenter comme un moniteur VPS, un visualiseur de logs ou un WAF.
+Son différenciateur est le **dossier d'incident explicable pour petit exploitant web** : détection
+locale, regroupement des événements en une histoire, conversation GPT contextualisée, preuves
+cliquables, niveau de confiance, données divulguées et action humaine proposée.
+
+Les fonctions différenciantes prioritaires sont :
+
+1. **Enquête conversationnelle avec preuves :** chaque réponse GPT cite les agrégats, IP,
+   événements et périodes internes qui fondent sa conclusion.
+2. **Incident Story :** Watch regroupe automatiquement une anomalie en début, pic, fin, impact,
+   causes probables et retour à la normale, avec relecture temporelle sur la carte.
+3. **Corrélation changements/incidents :** importer les déploiements et changements de
+   configuration afin de répondre « ce pic de 5xx a commencé deux minutes après la release ».
+4. **Briefing autonome :** rapport quotidien ou hebdomadaire qui ne remonte que les changements
+   importants, les inconnues et les actions à valider.
+5. **Privacy & Cost Ledger :** afficher pour chaque analyse les données transmises, les éléments
+   restés locaux, les jetons, le coût et la réutilisation éventuelle du cache.
+6. **Remédiation sous contrôle :** produire un playbook vérifiable et un aperçu de l'effet attendu,
+   sans jamais bloquer ni modifier automatiquement l'infrastructure.
+
+Références de comparaison : [IONOS MaaS](https://docs.ionos.com/cloud/observability/monitoring-as-a-service/overview),
+[IONOS Monitoring Service](https://docs.ionos.com/cloud/observability/monitoring-service/monitoring-service-faqs),
+[OVHcloud Logs Data Platform](https://www.ovhcloud.com/en/identity-security-operations/logs-data-platform/),
+[DigitalOcean Monitoring](https://docs.digitalocean.com/products/monitoring/details/features/),
+[GoAccess](https://goaccess.io/man), [Grafana Loki](https://grafana.com/docs/loki/latest/) et
+[CrowdSec Security Engine](https://docs.crowdsec.net/security-engine/).
+
 ## 3. Utilisateurs cibles
 
 ### 3.1 Développeur ou auto-hébergeur
@@ -417,6 +452,7 @@ donnée interdite ou toute action destructive proposée comme automatique.
 - baseline Git et documentation ;
 - démo synthétique totalement isolée ;
 - chat GPT-5.6 capable d'expliquer une période et un pic ;
+- dossier « Incident Story » rejouable avec chronologie, preuves et impact ;
 - au moins quatre outils de lecture bornés ;
 - réponses avec faits, hypothèses, confiance, limites et liens internes ;
 - un briefing global générable ;
