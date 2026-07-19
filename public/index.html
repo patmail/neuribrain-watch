@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260719-10">
+  <link rel="stylesheet" href="styles.css?v=20260719-11">
 </head>
 <body>
   <div class="app-shell">
@@ -53,11 +53,10 @@
         <section class="ai-prompt-preview tone-good" id="ai-prompt-preview" aria-label="Veille active GPT-5.6" aria-live="polite">
           <span class="ai-prompt-icon"><i data-lucide="shield-check"></i></span>
           <div class="ai-prompt-copy"><strong id="ai-watch-title">GPT-5.6 veille sur votre système</strong><span id="ai-watch-detail">La dernière vérification ne signale aucune anomalie prioritaire.</span></div>
-          <label class="ai-prompt-input"><span class="sr-only">Question en direct pour GPT-5.6</span><input type="text" readonly placeholder="Question en direct : explique-moi le pic de cette nuit…"></label>
+          <label class="ai-prompt-input"><span class="sr-only">Question en direct pour GPT-5.6</span><input type="text" readonly placeholder="Question en direct : explique-moi le pic de cette nuit…"><button class="ai-send-button" type="button" disabled title="Dialogue GPT bientôt disponible" aria-label="Envoyer la question"><i data-lucide="arrow-up"></i></button></label>
           <div class="ai-prompt-actions">
             <button class="ai-history-button" id="ai-history" type="button"><i data-lucide="history"></i><span>Historique</span></button>
             <button class="ai-report-button" id="ai-reports" type="button"><i data-lucide="calendar-clock"></i><span>Rapports</span></button>
-            <button class="ai-prompt-button" type="button" disabled title="Dialogue GPT bientôt disponible"><i data-lucide="arrow-up"></i><span>Envoyer</span></button>
           </div>
         </section>
 
@@ -96,6 +95,7 @@
   <dialog class="report-dialog" id="report-dialog">
     <header><div><p class="eyebrow">Veille GPT-5.6</p><h2>Rapports programmés</h2></div><button class="icon-button" id="report-close" type="button" aria-label="Fermer les rapports" title="Fermer"><i data-lucide="x"></i></button></header>
     <div class="report-content">
+      <div class="scheduled-report-alerts" id="scheduled-report-alerts"></div>
       <div class="report-status tone-good"><i data-lucide="shield-check"></i><div><strong>Veille quotidienne active</strong><span>Chaque matin, GPT-5.6 examine les dernières 24 heures et prépare un rapport synthétique.</span></div><small>07:30</small></div>
       <form class="report-form">
         <label><span>Période analysée</span><select disabled><option>Les dernières 24 heures</option><option>Les 7 derniers jours</option></select></label>
@@ -106,8 +106,13 @@
     </div>
   </dialog>
 
+  <dialog class="country-dialog" id="country-dialog">
+    <header><div><p class="eyebrow">Origine du trafic</p><h2>Pays les plus actifs</h2></div><button class="icon-button" id="country-close" type="button" aria-label="Fermer le classement" title="Fermer"><i data-lucide="x"></i></button></header>
+    <div class="country-ranking" id="country-ranking"></div>
+  </dialog>
+
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-2"></script>
-  <script type="module" src="app.js?v=20260719-10"></script>
+  <script type="module" src="app.js?v=20260719-11"></script>
 </body>
 </html>

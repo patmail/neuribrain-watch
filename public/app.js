@@ -1,5 +1,10 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null };
+const reportAcknowledgementKey = 'neuribrain-watch-acknowledged-reports-v1';
+function readAcknowledgedReports() {
+  try { return new Set(JSON.parse(localStorage.getItem(reportAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
+  catch { return new Set(); }
+}
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports() };
 const titles = { overview: ['WATCH Center', 'Veille intelligente'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
 const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
@@ -93,27 +98,40 @@ function metricTones(data) {
   };
 }
 
-function updateAiWatch(data) {
+function reportTone(scenario) {
+  const severity = String(scenario?.analysis?.severity || '').toLowerCase();
+  if (severity === 'critique' || severity === 'élevée') return 'critical';
+  if (severity === 'modérée') return 'warning';
+  return 'good';
+}
+
+function dangerousReports() {
+  return (state.scenarios?.scenarios || []).filter((scenario) => ['critical', 'warning'].includes(reportTone(scenario)));
+}
+
+function pendingReports() {
+  return dangerousReports().filter((scenario) => !state.acknowledgedReports.has(scenario.id));
+}
+
+function saveAcknowledgedReports() {
+  try { localStorage.setItem(reportAcknowledgementKey, JSON.stringify([...state.acknowledgedReports])); } catch { /* Demo acknowledgement remains in memory. */ }
+}
+
+function updateAiWatch() {
   const banner = document.querySelector('#ai-prompt-preview');
   const title = document.querySelector('#ai-watch-title');
   const detail = document.querySelector('#ai-watch-detail');
-  if (!banner || !title || !detail || !data) return;
-  const tones = metricTones(data), values = Object.values(tones);
-  const critical = values.filter((tone) => tone === 'critical').length;
-  const warning = values.filter((tone) => tone === 'warning').length;
-  const tone = critical ? 'critical' : warning ? 'warning' : 'good';
+  if (!banner || !title || !detail) return;
+  const pending = pendingReports();
+  const tone = pending.some((scenario) => reportTone(scenario) === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
   banner.classList.remove('tone-good', 'tone-warning', 'tone-critical');
   banner.classList.add(`tone-${tone}`);
-  title.textContent = tone === 'good'
-    ? 'GPT-5.6 veille : votre système est sain'
-    : tone === 'warning'
-      ? 'GPT-5.6 veille : un signal mérite votre attention'
-      : `GPT-5.6 veille : ${critical} anomalie${critical > 1 ? 's' : ''} prioritaire${critical > 1 ? 's' : ''}`;
-  detail.textContent = tone === 'good'
-    ? 'La dernière vérification ne signale aucune anomalie prioritaire.'
-    : tone === 'warning'
-      ? 'La veille continue. Ouvrez le rapport pour comprendre ce changement.'
-      : 'La veille reste active. Consultez les preuves et le rapport avant toute action.';
+  title.textContent = pending.length
+    ? `GPT-5.6 veille : ${pending.length} rapport${pending.length > 1 ? 's' : ''} à prendre en compte`
+    : 'GPT-5.6 veille : votre système est sous contrôle';
+  detail.textContent = pending.length
+    ? 'Une analyse demande votre attention. Ouvrez l’historique, vérifiez le rapport puis prenez-le en compte.'
+    : 'Tous les rapports prioritaires ont été consultés et pris en compte.';
 }
 
 function chart(rows) {
@@ -307,18 +325,75 @@ async function analyzeIp(ip, range, refresh = false, start = true) {
 
 function panel(title, subtitle, content, side = '') { return `<section class="panel"><header class="panel-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${side}</header>${content.startsWith('<div class="table') || content.startsWith('<div class="mobile') ? content : `<div class="panel-body">${content}</div>`}</section>`; }
 
+function mapPeriodControls() {
+  const ranges = [['1h', '1 h'], ['6h', '6 h'], ['24h', '24 h'], ['7d', '7 j'], ['30d', '30 j'], ['90d', '90 j'], ['365d', '1 an']];
+  return `<div class="map-period" aria-label="Période de la carte"><span><i data-lucide="calendar-range"></i>Période</span><div>${ranges.map(([value, label]) => `<button type="button" data-map-range="${value}" class="${state.range === value ? 'active' : ''}" aria-pressed="${state.range === value}">${label}</button>`).join('')}</div></div>`;
+}
+
+function mapLegend() {
+  const entries = [['unknown', 'human', 'Humain'], ['robot', 'robot', 'Robot'], ['scanner', 'scanner', 'Suspect'], ['automation', 'automation', 'Automatisation'], ['error', 'error', 'Erreur']];
+  return `<div class="map-legend" aria-label="Filtrer la carte par nature">${entries.map(([value, className, label]) => `<button type="button" class="${className} ${state.classifications.includes(value) ? 'active' : ''}" data-map-classification="${value}" aria-pressed="${state.classifications.includes(value)}"><span></span>${label}</button>`).join('')}<button type="button" class="map-legend-all" data-map-classification-all>Tout</button></div>`;
+}
+
 function mapPanel() {
-  return `<section class="panel map-panel"><div class="map-filter-slot" id="map-filter-slot"></div><div class="map-stage"><span class="map-count map-count-overlay" id="map-count">0 origine</span><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span><span class="error">Erreur</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
+  return `<section class="panel map-panel">${mapPeriodControls()}<div class="map-stage"><button class="map-count map-count-overlay" id="map-count" type="button" aria-haspopup="dialog"><span>0 origine</span><i data-lucide="chevron-right"></i></button><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div>${mapLegend()}</div></section>`;
+}
+
+function flagEmoji(code) {
+  const value = String(code || '').toUpperCase();
+  return /^[A-Z]{2}$/.test(value) ? [...value].map((letter) => String.fromCodePoint(127397 + letter.charCodeAt(0))).join('') : '🌐';
+}
+
+function updateCountryRanking(mapData) {
+  const countriesByCode = new Map();
+  for (const point of mapData?.points || []) {
+    const code = point.location?.countryCode || point.country || 'XX';
+    const current = countriesByCode.get(code) || { code, requests: 0, origins: 0, name: point.location?.countryName || countryName(code) };
+    current.requests += Number(point.requests) || 0;
+    current.origins += 1;
+    countriesByCode.set(code, current);
+  }
+  state.countryRanking = [...countriesByCode.values()].sort((left, right) => right.requests - left.requests);
+  const target = document.querySelector('#country-ranking');
+  if (!target) return;
+  const max = Math.max(1, ...state.countryRanking.map((item) => item.requests));
+  target.innerHTML = state.countryRanking.slice(0, 10).map((item, index) => `<article class="country-row"><span class="country-rank">${index + 1}</span><span class="country-flag" aria-hidden="true">${flagEmoji(item.code)}</span><span><strong>${esc(item.name)}</strong><small>${number.format(item.origins)} origine${item.origins > 1 ? 's' : ''}</small></span><div class="country-track"><span style="width:${Math.max(4, item.requests / max * 100)}%"></span></div><b>${number.format(item.requests)}</b></article>`).join('') || '<div class="empty compact">Aucun pays disponible.</div>';
 }
 
 function scenarioHistory(catalog) {
   if (!catalog?.scenarios?.length) return '';
-  const cards = catalog.scenarios.map((scenario) => `<article class="scenario-card">
-    <div class="scenario-icon"><i data-lucide="${esc(scenario.icon || 'sparkles')}"></i></div>
-    <div class="scenario-copy"><span class="scenario-badge">${esc(scenario.badge)}</span><h3>${esc(scenario.title)}</h3><p>${esc(scenario.summary)}</p><small>${number.format(scenario.eventCount)} événements · analyse IA prête</small></div>
-    <button class="scenario-action" type="button" data-demo-scenario="${esc(scenario.id)}"><span>Explorer</span><i data-lucide="arrow-right"></i></button>
-  </article>`).join('');
-  return `<div class="history-intro"><strong>6 analyses préchargées</strong><span>${number.format(catalog.eventCount)} événements synthétiques sur un an</span></div><div class="scenario-grid">${cards}</div>`;
+  const pending = pendingReports();
+  const priority = { critical: 0, warning: 1, good: 2 };
+  const ordered = [...catalog.scenarios].sort((left, right) => {
+    const leftAck = state.acknowledgedReports.has(left.id), rightAck = state.acknowledgedReports.has(right.id);
+    return Number(leftAck) - Number(rightAck) || priority[reportTone(left)] - priority[reportTone(right)] || Number(right.analyzedAt || 0) - Number(left.analyzedAt || 0);
+  });
+  const rows = ordered.map((scenario) => {
+    const acknowledged = state.acknowledgedReports.has(scenario.id), tone = reportTone(scenario);
+    const statusLabel = acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS';
+    return `<button class="report-row tone-${tone} ${acknowledged ? 'acknowledged' : ''}" type="button" data-report-open="${esc(scenario.id)}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><span class="report-row-main"><span><b>${esc(scenario.title)}</b><small>${esc(scenario.analysis?.verdict || scenario.badge)}</small></span><em>${esc(scenario.summary)}</em></span><span class="report-row-meta"><strong>${number.format(scenario.eventCount)}</strong><small>événements</small></span><span class="report-row-status">${statusLabel}</span><i data-lucide="chevron-right"></i></button>`;
+  }).join('');
+  return `<div class="history-intro"><strong>${catalog.scenarios.length} rapports GPT-5.6</strong><span>${pending.length} à prendre en compte · ${number.format(catalog.eventCount)} événements analysés</span></div><div class="report-list">${rows}</div>`;
+}
+
+function reportDetail(scenario) {
+  const report = scenario?.analysis || {}, acknowledged = state.acknowledgedReports.has(scenario.id), tone = reportTone(scenario);
+  return `<div class="report-detail"><button class="report-back" type="button" data-report-back><i data-lucide="arrow-left"></i>Historique</button><div class="report-detail-head tone-${tone}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><div><span>${esc(scenario.badge)}</span><h3>${esc(report.verdict || scenario.title)}</h3><p>${esc(report.summary || scenario.summary)}</p></div><span class="report-row-status">${acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS'}</span></div><div class="report-detail-grid"><section><h4>Faits observés</h4>${analysisList(report.facts)}</section><section><h4>Impact</h4><p>${esc(report.impact || 'Aucun impact notable identifié.')}</p></section><section><h4>Recommandation</h4><p>${esc(report.recommendation || 'Poursuivre la surveillance.')}</p></section><section><h4>Cadre de l’analyse</h4><p>${number.format(scenario.eventCount)} événements · confiance ${esc(report.confidence || 'non précisée')}</p></section></div><footer><button class="command-button" type="button" data-demo-scenario="${esc(scenario.id)}"><i data-lucide="activity"></i>Voir les données</button>${tone === 'good' || acknowledged ? `<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>${acknowledged ? 'Rapport pris en compte' : 'Aucune action requise'}</span>` : `<button class="command-button primary" type="button" data-report-ack="${esc(scenario.id)}"><i data-lucide="check"></i>Prendre en compte</button>`}</footer></div>`;
+}
+
+function scheduledReportAlerts() {
+  const pending = pendingReports();
+  if (!pending.length) return '<div class="scheduled-clear"><i data-lucide="check-circle-2"></i><div><strong>Aucun rapport prioritaire en attente</strong><span>Toutes les alertes ont été prises en compte.</span></div></div>';
+  return `<div class="scheduled-alert-head"><strong>${pending.length} rapport${pending.length > 1 ? 's' : ''} demande${pending.length > 1 ? 'nt' : ''} votre attention</strong><span>Ouvrez un rapport pour consulter les preuves.</span></div>${pending.map((scenario) => `<button type="button" class="scheduled-alert tone-${reportTone(scenario)}" data-report-open="${esc(scenario.id)}"><i data-lucide="${esc(scenario.icon || 'triangle-alert')}"></i><span><strong>${esc(scenario.title)}</strong><small>${esc(scenario.analysis?.verdict || scenario.summary)}</small></span><i data-lucide="chevron-right"></i></button>`).join('')}`;
+}
+
+function refreshReportViews() {
+  const historyContent = document.querySelector('#history-content');
+  if (historyContent && state.scenarios) historyContent.innerHTML = scenarioHistory(state.scenarios);
+  const scheduledAlerts = document.querySelector('#scheduled-report-alerts');
+  if (scheduledAlerts) scheduledAlerts.innerHTML = scheduledReportAlerts();
+  updateAiWatch();
+  activateIcons();
 }
 
 function overview(data, showMap = true, catalog = null) {
@@ -444,7 +519,8 @@ function renderWorldMap(data) {
       map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
     }
   });
-  document.querySelector('#map-count').textContent = `${number.format(points.length)} origine${points.length > 1 ? 's' : ''}`;
+  const mapCount = document.querySelector('#map-count span');
+  if (mapCount) mapCount.textContent = `${number.format(points.length)} origine${points.length > 1 ? 's' : ''}`;
   document.querySelector('#map-empty').hidden = points.length !== 0;
 }
 
@@ -470,6 +546,7 @@ async function load() {
   const filterBar = document.querySelector('#dashboard-filters');
   const filterHome = document.querySelector('#filters-home');
   if (filterBar && filterBar.parentElement !== filterHome) filterHome.append(filterBar);
+  filterHome.hidden = state.view === 'overview';
   view.innerHTML = '<div class="loading">Chargement des donnees...</div>';
   try {
     if (!state.session) state.session = await api('/api/session');
@@ -485,14 +562,14 @@ async function load() {
       }
       const [dashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
-      updateAiWatch(dashboard);
       if (scenarios) {
         state.scenarios = scenarios;
         document.querySelector('#history-content').innerHTML = scenarioHistory(scenarios);
       }
+      updateAiWatch();
       if (state.view === 'overview') {
         view.innerHTML = overview(state.dashboard, true, state.scenarios);
-        document.querySelector('#map-filter-slot')?.append(filterBar);
+        updateCountryRanking(mapData);
         renderWorldMap(mapData);
       }
       else if (state.view === 'traffic') view.innerHTML = overview(state.dashboard, false);
@@ -635,7 +712,7 @@ async function refreshLiveData() {
     if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
     const [dashboard, mapData] = await Promise.all(requests);
     state.dashboard = dashboard;
-    updateAiWatch(dashboard);
+    updateAiWatch();
     const s = dashboard.summary, tones = metricTones(dashboard);
     const values = {
       total: [number.format(s.total), fmtBytes(s.bytes)], ips: [number.format(s.unique_ips), 'Origines observees'],
@@ -665,7 +742,8 @@ async function refreshLiveData() {
       state.map?.getSource('traffic')?.setData(geojson);
       state.mapPointRequests = new Map(mapData.points.map((point) => [point.ip, Number(point.requests)]));
       animateMapPulses(state.map, pulseFeatures);
-      const count = document.querySelector('#map-count');
+      updateCountryRanking(mapData);
+      const count = document.querySelector('#map-count span');
       if (count) count.textContent = `${number.format(mapData.points.length)} origine${mapData.points.length > 1 ? 's' : ''} · live`;
     }
     document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
@@ -678,6 +756,7 @@ async function refreshLiveData() {
 
 function setView(name) {
   state.view = titles[name] ? name : 'overview'; location.hash = state.view;
+  if (state.view === 'overview') { state.host = ''; state.search = ''; }
   document.body.classList.toggle('overview-view', state.view === 'overview');
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
@@ -732,15 +811,72 @@ document.querySelector('#dialog-close').addEventListener('click', () => document
 document.querySelector('#ai-history').addEventListener('click', async () => {
   if (!state.scenarios && state.session?.demo) {
     state.scenarios = await api('/api/demo/scenarios');
-    document.querySelector('#history-content').innerHTML = scenarioHistory(state.scenarios);
-    activateIcons();
   }
+  refreshReportViews();
   document.querySelector('#history-dialog').showModal();
 });
 document.querySelector('#history-close').addEventListener('click', () => document.querySelector('#history-dialog').close());
-document.querySelector('#ai-reports').addEventListener('click', () => document.querySelector('#report-dialog').showModal());
+document.querySelector('#ai-reports').addEventListener('click', async () => {
+  if (!state.scenarios && state.session?.demo) state.scenarios = await api('/api/demo/scenarios');
+  refreshReportViews();
+  document.querySelector('#report-dialog').showModal();
+});
 document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
+document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
 document.addEventListener('click', (event) => {
+  if (event.target.closest('#map-count')) {
+    document.querySelector('#country-dialog').showModal();
+    return;
+  }
+  const mapRange = event.target.closest('[data-map-range]');
+  if (mapRange) {
+    state.range = mapRange.dataset.mapRange;
+    document.querySelector('#range').value = state.range;
+    load();
+    return;
+  }
+  const mapClassification = event.target.closest('[data-map-classification]');
+  if (mapClassification) {
+    const value = mapClassification.dataset.mapClassification;
+    const selected = new Set(state.classifications);
+    if (selected.has(value) && selected.size > 1) selected.delete(value); else selected.add(value);
+    state.classifications = [...selected];
+    syncClassificationControls();
+    load();
+    return;
+  }
+  if (event.target.closest('[data-map-classification-all]')) {
+    state.classifications = [...allClassifications];
+    syncClassificationControls();
+    load();
+    return;
+  }
+  const reportOpen = event.target.closest('[data-report-open]');
+  if (reportOpen) {
+    const scenario = state.scenarios?.scenarios?.find((item) => item.id === reportOpen.dataset.reportOpen);
+    if (!scenario) return;
+    const reportDialog = document.querySelector('#report-dialog');
+    if (reportDialog?.open) reportDialog.close();
+    document.querySelector('#history-content').innerHTML = reportDetail(scenario);
+    const historyDialog = document.querySelector('#history-dialog');
+    if (!historyDialog.open) historyDialog.showModal();
+    activateIcons();
+    return;
+  }
+  if (event.target.closest('[data-report-back]')) {
+    refreshReportViews();
+    return;
+  }
+  const reportAck = event.target.closest('[data-report-ack]');
+  if (reportAck) {
+    state.acknowledgedReports.add(reportAck.dataset.reportAck);
+    saveAcknowledgedReports();
+    const scenario = state.scenarios?.scenarios?.find((item) => item.id === reportAck.dataset.reportAck);
+    document.querySelector('#history-content').innerHTML = reportDetail(scenario);
+    updateAiWatch();
+    activateIcons();
+    return;
+  }
   const metricLink = event.target.closest('[data-metric-view]');
   if (metricLink && !event.target.closest('.metric-help')) {
     const classification = metricLink.dataset.metricClassification;

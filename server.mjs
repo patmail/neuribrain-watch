@@ -287,11 +287,15 @@ const server = http.createServer(async (request, response) => {
       if (!config.demoMode) return json(response, 404, { error: 'Introuvable' });
       let scenarios = [];
       try { scenarios = JSON.parse(database.getMeta('demo_scenarios') || '[]'); } catch { /* Metadata is optional. */ }
+      const reports = Array.isArray(scenarios) ? scenarios.map((scenario) => {
+        const cached = database.getIpAnalysis(scenario.leadIp, scenario.range);
+        return { ...scenario, analysis: cached?.analysis || null, analyzedAt: Number(cached?.created_at) || Number(scenario.start) || null };
+      }) : [];
       return json(response, 200, {
         datasetVersion: database.getMeta('demo_dataset_version'),
         generatedAt: Number(database.getMeta('demo_generated_at')) || null,
         eventCount: Number(database.getMeta('demo_event_count')) || 0,
-        scenarios: Array.isArray(scenarios) ? scenarios : []
+        scenarios: reports
       });
     }
     if (url.pathname === '/api/dashboard') {

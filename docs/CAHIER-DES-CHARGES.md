@@ -1,8 +1,8 @@
 # Cahier des charges — Neuribrain Watch Build Week
 
-- **Version :** 0.1
+- **Version :** 0.2
 - **Date :** 19 juillet 2026
-- **Statut :** cadrage initial à compléter avec la liste de Pat
+- **Statut :** cadrage actif, prototype public v0.10.0
 - **Cible immédiate :** soumission OpenAI Build Week 2026
 - **Cible produit :** outil viable pour indépendants, petites équipes web et auto-hébergeurs
 
@@ -145,11 +145,14 @@ questions comme :
 Depuis une requête, l'utilisateur peut demander pourquoi le score ou la classification a été
 attribué, ce qui est inhabituel et quelles vérifications défensives seraient pertinentes.
 
-### 5.4 Consulter un briefing automatique
+### 5.4 Consulter et acquitter un briefing automatique
 
 Chaque matin, Watch prépare un rapport sur les dernières 24 heures : variations, incidents,
-robots dominants, scanners, erreurs serveur, événements nouveaux et recommandations. Le rapport
-est consultable dans une boîte de réception interne et peut être marqué comme lu.
+robots dominants, scanners, erreurs serveur, événements nouveaux et recommandations. Les rapports
+sont présentés dans une liste colorée par niveau de gravité. Une anomalie reste comptée dans le
+bandeau de veille tant que l'utilisateur n'a pas ouvert son rapport puis choisi « Prendre en
+compte ». L'acquittement ne supprime ni le rapport ni ses preuves ; il change son statut et retire
+seulement l'alerte active.
 
 ## 6. Assistant conversationnel GPT-5.6
 
@@ -258,6 +261,8 @@ une validation applicative.
 - aucun chevauchement de deux rapports identiques ;
 - conservation configurable ;
 - notification interne en priorité, sans dépendance e-mail pour le MVP.
+- acquittement explicite avec auteur, date et conservation de la preuve ; jamais d'acquittement
+  automatique par le modèle.
 
 Le message d'accueil proactif doit provenir du dernier rapport terminé et mémorisé. Watch ne doit
 jamais écrire « GPT a vérifié » à partir d'un simple seuil local sans le signaler. En l'absence de

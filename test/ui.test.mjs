@@ -5,6 +5,7 @@ import fs from 'node:fs';
 const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
+const server = fs.readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
 
 test('les natures visibles sont selectionnees par defaut', () => {
   const inputs = [...html.matchAll(/name="classification"[^>]*>/g)].map((match) => match[0]);
@@ -47,10 +48,12 @@ test('la demonstration expose des scenarios guidés avec analyse préchargée', 
   assert.match(html, /id="history-dialog"/);
 });
 
-test('les filtres rejoignent la carte sur la vue ensemble', () => {
+test('la carte utilise une periode visuelle et sa legende comme filtre', () => {
   assert.match(html, /id="dashboard-filters"/);
-  assert.match(app, /id="map-filter-slot"/);
-  assert.match(app, /append\(filterBar\)/);
+  assert.match(app, /data-map-range/);
+  assert.match(app, /data-map-classification/);
+  assert.match(app, /filterHome\.hidden = state\.view === 'overview'/);
+  assert.doesNotMatch(app, /map-filter-slot[\s\S]{0,200}append\(filterBar\)/);
 });
 
 test('la veille GPT rassure et conserve la question en direct', () => {
@@ -58,7 +61,23 @@ test('la veille GPT rassure et conserve la question en direct', () => {
   assert.match(html, /GPT-5\.6 veille sur votre système/);
   assert.match(html, /Question en direct/);
   assert.match(html, /Rapports programmés/);
-  assert.match(html, /ai-prompt-button" type="button" disabled/);
+  assert.match(html, /ai-send-button" type="button" disabled/);
+});
+
+test('les rapports dangereux restent visibles jusqu a leur acquittement', () => {
+  assert.match(app, /pendingReports/);
+  assert.match(app, /data-report-ack/);
+  assert.match(app, /Prendre en compte/);
+  assert.match(app, /reportAcknowledgementKey/);
+  assert.match(app, /report-list/);
+  assert.match(server, /analysis: cached\?\.analysis/);
+});
+
+test('le compteur de carte ouvre le classement des pays', () => {
+  assert.match(app, /updateCountryRanking/);
+  assert.match(app, /flagEmoji/);
+  assert.match(html, /id="country-dialog"/);
+  assert.match(html, /Pays les plus actifs/);
 });
 
 test('l accueil se limite aux indicateurs puis a la carte', () => {
