@@ -19,6 +19,8 @@ test('le profil annuel comporte des vagues et des incidents historiques distinct
   assert.ok(automation.automationRate > 0.4);
   assert.ok(robot.robotRate > 0.55);
   assert.ok(scanner.scannerRate > 0.3);
+  assert.ok(outage.latencyFactor > quiet.latencyFactor * 2);
+  assert.ok(scanner.latencyFactor > quiet.latencyFactor * 1.5);
 });
 
 test('le jeu de demonstration contient six scénarios et leurs analyses IA', () => {

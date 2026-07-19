@@ -1,10 +1,15 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
 const reportAcknowledgementKey = 'neuribrain-watch-acknowledged-reports-v1';
+const signalAcknowledgementKey = 'neuribrain-watch-acknowledged-signals-v1';
 function readAcknowledgedReports() {
   try { return new Set(JSON.parse(localStorage.getItem(reportAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
   catch { return new Set(); }
 }
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), focus: '' };
+function readAcknowledgedSignals() {
+  try { return new Set(JSON.parse(localStorage.getItem(signalAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
+  catch { return new Set(); }
+}
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', focus: '' };
 const titles = {
   overview: ['WATCH Center', 'Veille intelligente'],
   traffic: ['Trafic', 'Charge et évolution des requêtes'],
@@ -121,7 +126,7 @@ function metric(label, value, detail, icon, tone = '', help = detail, key = '') 
   return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small>${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
-function metricTones(data) {
+function rawMetricTones(data) {
   const s = data.summary;
   const totals = (data.timeline || []).map((row) => Number(row.humans || 0) + Number(row.robots || 0) + Number(row.scanners || 0) + Number(row.automations || 0) + Number(row.errors || 0));
   const sorted = [...totals].sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
@@ -374,7 +379,26 @@ function mapPeriodControls() {
 
 function mapLegend() {
   const entries = [['unknown', 'human', 'Humain'], ['robot', 'robot', 'Robot'], ['scanner', 'scanner', 'Suspect'], ['automation', 'automation', 'Automatisation'], ['error', 'error', 'Erreur']];
-  return `<div class="map-legend" aria-label="Filtrer la carte par nature">${entries.map(([value, className, label]) => `<button type="button" class="${className} ${state.classifications.includes(value) ? 'active' : ''}" data-map-classification="${value}" aria-pressed="${state.classifications.includes(value)}"><span></span>${label}</button>`).join('')}<button type="button" class="map-legend-all" data-map-classification-all>Tout</button></div>`;
+  return `<div class="map-legend" aria-label="Filtres d'affichage de la carte"><strong class="map-legend-title"><i data-lucide="list-filter"></i>Afficher</strong>${entries.map(([value, className, label]) => `<button type="button" class="${className} ${state.classifications.includes(value) ? 'active' : ''}" data-map-classification="${value}" aria-pressed="${state.classifications.includes(value)}"><i data-lucide="${state.classifications.includes(value) ? 'check' : 'plus'}"></i><span></span>${label}</button>`).join('')}<button type="button" class="map-legend-all" data-map-classification-all><i data-lucide="check-check"></i>Tout afficher</button></div>`;
+}
+
+function applyMapClassificationFilter(live = false) {
+  const all = state.mapGeojson || { type: 'FeatureCollection', features: [] };
+  const visible = { ...all, features: all.features.filter((feature) => state.classifications.includes(feature.properties.classification)) };
+  state.map?.getSource('traffic')?.setData(visible);
+  document.querySelectorAll('[data-map-classification]').forEach((button) => {
+    const active = state.classifications.includes(button.dataset.mapClassification);
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    const icon = button.querySelector('svg');
+    if (icon) icon.outerHTML = `<i data-lucide="${active ? 'check' : 'plus'}"></i>`;
+  });
+  const count = document.querySelector('#map-count span');
+  if (count) count.textContent = `${number.format(visible.features.length)} origine${visible.features.length > 1 ? 's' : ''}${live ? ' · live' : ''}`;
+  const empty = document.querySelector('#map-empty');
+  if (empty) empty.hidden = visible.features.length !== 0;
+  activateIcons();
+  return visible;
 }
 
 function mapPanel() {
@@ -463,6 +487,127 @@ function dashboardSignals(data) {
   };
 }
 
+const signalDefinitions = {
+  'traffic-rate': ['Débit moyen', 'Compare la cadence actuelle à la période précédente pour détecter une hausse ou une chute inhabituelle.', 'traffic'],
+  'traffic-peak': ['Pics observés', 'Localise les intervalles qui dépassent nettement le niveau habituel de la période.', 'traffic'],
+  'traffic-volume': ['Volume transféré', 'Mesure la quantité totale de données servies pendant la fenêtre observée.', 'traffic'],
+  'traffic-paths': ['Chemins actifs', 'Compte et classe les routes HTTP les plus sollicitées.', 'traffic'],
+  'errors-rate': ['Taux d’erreur 5xx', 'Part des requêtes terminées par une erreur serveur HTTP 5xx.', 'errors'],
+  'errors-origins': ['Origines touchées', 'Nombre d’adresses distinctes ayant reçu au moins une erreur serveur.', 'errors'],
+  'errors-paths': ['Chemins défaillants', 'Routes concentrant les réponses 5xx sur la période.', 'errors'],
+  'errors-success': ['Réussite HTTP', 'Part des requêtes qui ne se terminent pas par une erreur serveur.', 'errors'],
+  'latency-p50': ['Médiane p50', 'Une requête sur deux est plus rapide que cette valeur.', 'latency'],
+  'latency-p95': ['Latence p95', '95 % des requêtes sont plus rapides ; elle révèle les lenteurs vécues par une minorité significative.', 'latency'],
+  'latency-p99': ['Latence p99', 'Mesure la queue de distribution et les cas les plus lents.', 'latency'],
+  'latency-slow': ['Requêtes lentes', 'Requêtes dont le traitement dépasse une seconde.', 'latency'],
+  'threats-active': ['Menaces actives', 'Origines distinctes ayant présenté un comportement de scanner.', 'threats'],
+  'threats-requests': ['Requêtes suspectes', 'Requêtes visant des chemins sensibles ou présentant une signature de scan.', 'threats'],
+  'threats-risk': ['Risque élevé', 'Origines prioritaires dont le score de risque dépasse le seuil de surveillance.', 'threats'],
+  'threats-paths': ['Chemins visés', 'Endpoints sensibles les plus explorés par les sources suspectes.', 'threats'],
+  'automation-share': ['Part automatisée', 'Part cumulée des robots connus et clients techniques.', 'automation'],
+  'automation-robots': ['Robots connus', 'Trafic attribué à des crawlers ou robots déclarés.', 'automation'],
+  'automation-clients': ['Clients techniques', 'Requêtes provenant de curl, scripts, tâches ou bibliothèques HTTP.', 'automation'],
+  'automation-agents': ['Signatures actives', 'User-Agents automatisés les plus présents dans la fenêtre.', 'automation'],
+  'origins-active': ['Origines actives', 'Adresses IP distinctes observées dans la fenêtre.', 'origins'],
+  'origins-new': ['Nouvelles origines', 'Adresses apparaissant pour la première fois dans l’historique disponible.', 'origins'],
+  'origins-known': ['Origines déjà connues', 'Adresses déjà observées avant le début de cette fenêtre.', 'origins'],
+  'origins-countries': ['Pays observés', 'Répartition géographique approximative des principales origines.', 'origins']
+};
+
+const topicSignals = {
+  traffic: ['traffic-rate', 'traffic-peak'], errors: ['errors-rate', 'errors-origins', 'errors-paths'],
+  latency: ['latency-p95', 'latency-p99', 'latency-slow'], threats: ['threats-active', 'threats-requests', 'threats-risk'],
+  automation: ['automation-share', 'automation-clients'], origins: ['origins-new']
+};
+
+function signalAckId(signal, item = 'all') { return `${state.range}|${signal}|${item}`; }
+function saveAcknowledgedSignals() {
+  try { localStorage.setItem(signalAcknowledgementKey, JSON.stringify([...state.acknowledgedSignals])); } catch { /* La démo conserve l'acquittement en mémoire. */ }
+}
+function signalItem(id, title, detail, severity = 'good', value = '') { return { id: String(id), title, detail, severity, value }; }
+
+function signalInvestigation(signal, data) {
+  const [title, help, topic] = signalDefinitions[signal] || ['Indicateur', 'Détail de l’indicateur.', state.view];
+  const s = data?.summary || {}, tones = rawMetricTones(data || { summary: {}, timeline: [] }), timeline = data?.timeline || [];
+  const total = Math.max(1, Number(s.total || 0));
+  let items = [], events = data?.recent || [], conclusion = 'Aucune anomalie prioritaire n’est détectée sur cet indicateur.';
+  const add = (...args) => items.push(signalItem(...args));
+  if (signal === 'traffic-rate') {
+    const delta = Number(s.previous_total || 0) ? (Number(s.total || 0) - Number(s.previous_total)) / Number(s.previous_total) : 0;
+    add('comparison', 'Variation par rapport à la période précédente', evolutionLabel(delta), tones.traffic, rateLabel(Number(s.total || 0) / Math.max(1, rangeDurationMs(state.range) / 60000)));
+    conclusion = 'La variation explique la couleur de la tuile. Vérifiez si elle correspond à une campagne, une panne ou un trafic automatisé.';
+  } else if (signal === 'traffic-peak') {
+    const values = timeline.map((row) => Number(row.total || 0)).sort((a, b) => a - b), median = values[Math.floor(values.length / 2)] || 1;
+    for (const row of [...timeline].sort((a, b) => Number(b.total) - Number(a.total)).slice(0, 5)) {
+      const ratio = Number(row.total || 0) / median;
+      add(row.bucket, `Pic du ${fmtDate(row.bucket)}`, `${number.format(row.total)} requêtes, soit ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(ratio)}× le niveau médian`, ratio >= 4 ? 'critical' : ratio >= 2 ? 'warning' : 'good', number.format(row.total));
+    }
+    conclusion = 'Les intervalles sont classés par volume. Les événements bruts récents permettent de remonter vers les requêtes concernées.';
+  } else if (signal === 'traffic-volume') add('volume', 'Volume total servi', `${number.format(s.total || 0)} requêtes ont transféré ${fmtBytes(s.bytes)}.`, 'good', fmtBytes(s.bytes));
+  else if (signal === 'traffic-paths') for (const row of (data.topPaths || []).slice(0, 8)) add(row.path, row.path, `${number.format(row.requests)} requêtes · ${number.format(row.failures)} échecs HTTP`, Number(row.risk) >= 70 ? 'warning' : 'good', number.format(row.requests));
+  else if (signal === 'errors-rate') { add('rate', 'Taux global de réponses 5xx', `${number.format(s.errors || 0)} erreurs sur ${number.format(s.total || 0)} requêtes`, tones.errors, percent(Number(s.errors || 0) / total)); events = data.recentErrors || []; }
+  else if (signal === 'errors-origins') { add('origins', 'Visiteurs ou clients affectés', `${number.format(s.error_origins || 0)} origines distinctes ont reçu une réponse 5xx.`, tones.errors, number.format(s.error_origins || 0)); events = data.recentErrors || []; }
+  else if (signal === 'errors-paths') { for (const row of [...(data.topPaths || [])].filter((row) => Number(row.server_errors) > 0).sort((a, b) => b.server_errors - a.server_errors).slice(0, 8)) add(row.path, row.path, `${number.format(row.server_errors)} erreurs serveur · moyenne ${number.format(row.avg_ms)} ms`, tones.errors, number.format(row.server_errors)); events = data.recentErrors || []; }
+  else if (signal === 'errors-success') add('success', 'Taux de réussite', `${number.format(Number(s.total || 0) - Number(s.errors || 0))} requêtes sans erreur 5xx.`, tones.errors, percent(1 - Number(s.errors || 0) / total));
+  else if (signal.startsWith('latency-')) {
+    events = data.recentSlow || [];
+    const latencyTone = (value, warning, critical) => Number(value || 0) >= critical ? 'critical' : Number(value || 0) >= warning ? 'warning' : 'good';
+    if (signal === 'latency-p50') add('p50', 'Médiane des temps de réponse', 'Une requête sur deux se situe sous ce seuil.', latencyTone(s.p50_ms, 400, 900), `${number.format(s.p50_ms || 0)} ms`);
+    if (signal === 'latency-p95') add('p95', '95e percentile', 'Une requête sur vingt dépasse encore cette durée.', latencyTone(s.p95_ms, 700, 1500), `${number.format(s.p95_ms || 0)} ms`);
+    if (signal === 'latency-p99') add('p99', '99e percentile', 'Les 1 % de requêtes les plus lentes dépassent cette zone.', latencyTone(s.p99_ms, 1200, 3000), `${number.format(s.p99_ms || 0)} ms`);
+    if (signal === 'latency-slow') for (const row of [...(data.topPaths || [])].sort((a, b) => b.avg_ms - a.avg_ms).slice(0, 8)) add(row.path, row.path, `Moyenne ${number.format(row.avg_ms)} ms · pointe ${number.format(row.max_ms)} ms`, latencyTone(row.avg_ms, 700, 1500), `${number.format(row.avg_ms)} ms`);
+    conclusion = 'Les percentiles et chemins lents permettent de distinguer une lenteur générale d’un endpoint isolé.';
+  } else if (signal.startsWith('threats-')) {
+    events = data.recentThreats || [];
+    if (signal === 'threats-active' || signal === 'threats-risk') for (const row of (data.topIps || []).filter((row) => Number(row.scanners) > 0).slice(0, 8)) add(row.ip, row.label || row.ip, `${number.format(row.scanners)} requêtes suspectes · risque ${number.format(row.risk)}`, Number(row.risk) >= 70 ? 'critical' : 'warning', number.format(row.scanners));
+    else for (const row of [...(data.topPaths || [])].filter((row) => Number(row.threats) > 0).sort((a, b) => b.threats - a.threats).slice(0, 8)) add(row.path, row.path, `${number.format(row.threats)} tentatives observées`, tones.threats, number.format(row.threats));
+    conclusion = 'Une prise en compte signifie que le signal a été examiné ; elle ne bloque pas automatiquement la source.';
+  } else if (signal.startsWith('automation-')) {
+    events = data.recentAutomation || [];
+    if (signal === 'automation-share') add('share', 'Part automatisée globale', `${number.format(Number(s.robots || 0) + Number(s.automations || 0))} requêtes automatisées.`, tones.automation, percent((Number(s.robots || 0) + Number(s.automations || 0)) / total));
+    else for (const row of (data.topAgents || []).slice(0, 8)) add(row.agent, row.agent, `${number.format(row.requests)} requêtes depuis ${number.format(row.origins)} origine(s)`, signal === 'automation-clients' && tones.automation !== 'good' ? tones.automation : 'good', number.format(row.requests));
+  } else if (signal.startsWith('origins-')) {
+    if (signal === 'origins-new') add('new', 'Origines jamais vues auparavant', `${number.format(s.new_origins || 0)} nouvelles adresses parmi ${number.format(s.unique_ips || 0)} actives.`, tones.origins, number.format(s.new_origins || 0));
+    else if (signal === 'origins-countries') for (const row of (data.topCountries || []).slice(0, 8)) add(row.country, countryName(row.country), `${number.format(row.requests)} requêtes · ${number.format(row.origins)} origines`, 'good', number.format(row.requests));
+    else for (const row of (data.topIps || []).slice(0, 8)) add(row.ip, row.label || row.ip, `${number.format(row.requests)} requêtes · ${locationName(row)}`, Number(row.risk) >= 70 ? 'warning' : 'good', number.format(row.requests));
+  }
+  if (!items.length) add('empty', 'Aucun élément à signaler', 'La période ne contient aucun détail correspondant.', 'good', 'RAS');
+  return { signal, title, help, topic, conclusion, items, events };
+}
+
+function pendingSignalItems(signal, data) {
+  if (state.acknowledgedSignals.has(signalAckId(signal))) return [];
+  return signalInvestigation(signal, data).items.filter((item) => item.severity !== 'good' && !state.acknowledgedSignals.has(signalAckId(signal, item.id)));
+}
+function resolvedSignalTone(signal, baseTone, data) { return baseTone === 'good' || pendingSignalItems(signal, data).length ? baseTone : 'good'; }
+function metricTones(data) {
+  const tones = rawMetricTones(data);
+  for (const [topic, signals] of Object.entries(topicSignals)) {
+    if (tones[topic] !== 'good' && signals.every((signal) => pendingSignalItems(signal, data).length === 0)) tones[topic] = 'good';
+  }
+  return tones;
+}
+
+function renderSignalInvestigation(signal) {
+  const dossier = signalInvestigation(signal, state.dashboard);
+  const pending = pendingSignalItems(signal, state.dashboard);
+  const severity = pending.some((item) => item.severity === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
+  const rows = dossier.items.map((item) => {
+    const acknowledged = state.acknowledgedSignals.has(signalAckId(signal)) || state.acknowledgedSignals.has(signalAckId(signal, item.id));
+    return `<article class="investigation-row tone-${item.severity} ${acknowledged ? 'acknowledged' : ''}"><span class="investigation-status"><i data-lucide="${item.severity === 'critical' ? 'octagon-alert' : item.severity === 'warning' ? 'triangle-alert' : 'circle-check'}"></i></span><div><strong>${esc(item.title)}</strong><small>${esc(item.detail)}</small></div><b>${esc(item.value)}</b>${item.severity === 'good' || acknowledged ? `<span class="investigation-acknowledged"><i data-lucide="check"></i>${acknowledged ? 'Pris en compte' : 'Normal'}</span>` : `<button class="command-button" type="button" data-signal-ack-item="${esc(item.id)}"><i data-lucide="check"></i>Prendre en compte</button>`}</article>`;
+  }).join('');
+  const events = dossier.events?.length ? `<details class="investigation-evidence"><summary>Voir les requêtes associées (${number.format(dossier.events.length)}) <i data-lucide="chevron-down"></i></summary>${eventRows(dossier.events.slice(0, 30), false, false)}</details>` : '';
+  document.querySelector('#signal-dialog-title').textContent = dossier.title;
+  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><strong>${esc(dossier.title)}</strong></nav><section class="investigation-summary tone-${severity}"><i data-lucide="${severity === 'good' ? 'shield-check' : 'shield-alert'}"></i><div><strong>${pending.length ? `${pending.length} élément${pending.length > 1 ? 's' : ''} à examiner` : 'Indicateur pris en compte'}</strong><p>${esc(dossier.conclusion)}</p></div></section><div class="investigation-list">${rows}</div>${events}<footer class="investigation-actions"><span>Période analysée : ${esc(rangeLabel(state.range))}</span>${pending.length ? `<button class="command-button primary" type="button" data-signal-ack-all><i data-lucide="check-check"></i>Tout prendre en compte</button>` : '<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>Aucune alerte en attente</span>'}</footer>`;
+  activateIcons();
+}
+
+function refreshSignalSurfaces() {
+  if (state.dashboard && ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'].includes(state.view)) view.innerHTML = renderSubjectView(state.view, state.dashboard);
+  if (state.activeSignal && document.querySelector('#signal-dialog')?.open) renderSignalInvestigation(state.activeSignal);
+  activateIcons();
+}
+
 function rateLabel(value) {
   if (value >= 100) return `${number.format(Math.round(value))} req/min`;
   return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: value < 1 ? 2 : 1 }).format(value)} req/min`;
@@ -494,8 +639,12 @@ function overview(data, showMap = true, catalog = null) {
   return trafficView(data);
 }
 
-function insightCard(icon, title, value, detail, tone = 'good') {
-  return `<article class="signal-card tone-${tone}"><i data-lucide="${icon}"></i><div><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div></article>`;
+function insightCard(icon, title, value, detail, tone = 'good', signal = '') {
+  const definition = signalDefinitions[signal];
+  const help = definition?.[1] || detail;
+  const resolvedTone = signal ? resolvedSignalTone(signal, tone, state.dashboard) : tone;
+  const navigation = signal ? `role="button" tabindex="0" data-signal-open="${esc(signal)}" aria-label="${esc(title)}, ouvrir le dossier détaillé"` : '';
+  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
 function periodNavigator() {
@@ -534,7 +683,7 @@ function detailEvents(title, subtitle, events) {
 function trafficView(data) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const peak = Math.max(0, ...(data.timeline || []).map((row) => Number(row.total || 0)));
-  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic)}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic)}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes`)}${insightCard('route', 'Chemins actifs', number.format(data.topPaths.length), 'les plus demandés sur la période')}</section>`;
+  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic, 'traffic-rate')}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic, 'traffic-peak')}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes`, 'good', 'traffic-volume')}${insightCard('route', 'Chemins actifs', number.format(data.topPaths.length), 'les plus demandés sur la période', 'good', 'traffic-paths')}</section>`;
   const pathBars = compactBars(data.topPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.requests);
   return `${periodNavigator()}${summary}<div class="subject-grid"><div class="subject-primary">${panel('Charge dans le temps', `Total des requêtes · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'total', label: 'Requêtes', className: 'human' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Chemins les plus sollicités', 'Paramètres de requête exclus', pathBars)}${panel('Lecture rapide', 'Ce qui mérite un coup d’œil', `<div class="subject-facts"><div><span>Évolution</span><strong>${esc(evolutionLabel(signals.trafficDelta))}</strong></div><div><span>Réussite HTTP</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Latence p95</span><strong>${number.format(s.p95_ms || 0)} ms</strong></div></div>`)}</div></div>${detailEvents('Requêtes récentes', 'Drill-down technique, replié pour garder la page lisible', data.recent)}`;
 }
@@ -602,10 +751,12 @@ function renderWorldMap(data) {
     ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk),
     color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
   } })) };
+  state.mapGeojson = geojson;
   map.on('load', () => {
     map.touchZoomRotate?.disableRotation();
     const demoMarkers = Boolean(state.session?.demo);
-    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: !demoMarkers, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
+    const initialGeojson = { ...geojson, features: geojson.features.filter((feature) => state.classifications.includes(feature.properties.classification)) };
+    map.addSource('traffic', { type: 'geojson', data: initialGeojson, cluster: !demoMarkers, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
       human_count: ['+', ['case', ['==', ['get', 'classification'], 'unknown'], 1, 0]],
       robot_count: ['+', ['case', ['==', ['get', 'classification'], 'robot'], 1, 0]],
       scanner_count: ['+', ['case', ['==', ['get', 'classification'], 'scanner'], 1, 0]],
@@ -613,8 +764,7 @@ function renderWorldMap(data) {
       error_count: ['+', ['case', ['==', ['get', 'classification'], 'error'], 1, 0]]
     } });
     map.addSource('live-pulses', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    const singleColor = state.classifications.length === 1 ? colors[state.classifications[0]] : null;
-    const clusterColor = singleColor || ['case',
+    const clusterColor = ['case',
       ['all', ['>=', ['get', 'human_count'], ['get', 'robot_count']], ['>=', ['get', 'human_count'], ['get', 'scanner_count']], ['>=', ['get', 'human_count'], ['get', 'automation_count']], ['>=', ['get', 'human_count'], ['get', 'error_count']]], colors.unknown,
       ['all', ['>=', ['get', 'robot_count'], ['get', 'scanner_count']], ['>=', ['get', 'robot_count'], ['get', 'automation_count']], ['>=', ['get', 'robot_count'], ['get', 'error_count']]], colors.robot,
       ['all', ['>=', ['get', 'scanner_count'], ['get', 'automation_count']], ['>=', ['get', 'scanner_count'], ['get', 'error_count']]], colors.scanner,
@@ -658,7 +808,7 @@ function eventsView(events, title = 'Journal des evenements') { return panel(tit
 function ipView(data) {
   const s = data.summary, highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
   const returning = Math.max(0, Number(s.unique_ips || 0) - Number(s.new_origins || 0));
-  const intro = `<section class="detail-signals detail-focus-origins">${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période')}${insightCard('user-round-plus', 'Nouvelles', number.format(s.new_origins || 0), `${percent(Number(s.new_origins || 0) / Math.max(1, Number(s.unique_ips || 0)))} des origines`, metricTones(data).origins)}${insightCard('repeat-2', 'Déjà connues', number.format(returning), 'observées avant cette fenêtre')}${insightCard('globe-2', 'Pays observés', number.format(data.topCountries.length), 'principales zones géographiques')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-origins">${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période', 'good', 'origins-active')}${insightCard('user-round-plus', 'Nouvelles', number.format(s.new_origins || 0), `${percent(Number(s.new_origins || 0) / Math.max(1, Number(s.unique_ips || 0)))} des origines`, metricTones(data).origins, 'origins-new')}${insightCard('repeat-2', 'Déjà connues', number.format(returning), 'observées avant cette fenêtre', 'good', 'origins-known')}${insightCard('globe-2', 'Pays observés', number.format(data.topCountries.length), 'principales zones géographiques', 'good', 'origins-countries')}</section>`;
   const countryBars = compactBars(data.topCountries.slice(0, 8), (item) => `<span class="country-mini">${esc(item.country)} · ${esc(countryName(item.country))}</span>`, (item) => item.requests);
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
@@ -669,7 +819,7 @@ function automationView(data, events) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const robotShare = Number(s.robots || 0) / Math.max(1, Number(s.total || 0));
   const technicalShare = Number(s.automations || 0) / Math.max(1, Number(s.total || 0));
-  const intro = `<section class="detail-signals detail-focus-automation">${insightCard('bot', 'Part automatisée', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation)}${insightCard('badge-check', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`)}${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`)}${insightCard('fingerprint', 'Signatures actives', number.format(data.topAgents.length), 'User-Agents principaux')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-automation">${insightCard('bot', 'Part automatisée', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation, 'automation-share')}${insightCard('badge-check', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`, 'good', 'automation-robots')}${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`, technicalShare >= .35 ? 'warning' : 'good', 'automation-clients')}${insightCard('fingerprint', 'Signatures actives', number.format(data.topAgents.length), 'User-Agents principaux', 'good', 'automation-agents')}</section>`;
   const agentBars = compactBars(data.topAgents.slice(0, 8), (item) => `<span title="${esc(item.agent)}">${esc(String(item.agent).slice(0, 34))}</span>`, (item) => item.requests, 'robot');
   const pathBars = compactBars([...data.topPaths].sort((a, b) => Number(b.automated) - Number(a.automated)).slice(0, 7), (item) => `<code>${esc(item.path)}</code>`, (item) => item.automated, 'robot');
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Cadence automatisée', `Robots et clients techniques · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'automated', label: 'Trafic automatisé', className: 'robot' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Agents les plus actifs', 'Signature déclarative, donc usurpable', agentBars)}${panel('Chemins parcourus', 'Cibles favorites des clients automatisés', pathBars)}</div></div>${detailEvents('Activité automatisée récente', 'Robots connus et clients techniques', events)}`;
@@ -678,7 +828,7 @@ function automationView(data, events) {
 function threatsView(data, events) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
-  const intro = `<section class="detail-signals detail-focus-threats">${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats)}${insightCard('crosshair', 'Requêtes suspectes', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats)}${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires', highRisk ? 'warning' : 'good')}${insightCard('route', 'Chemins visés', number.format(data.topPaths.filter((item) => Number(item.threats) > 0).length), 'parmi les principaux chemins')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-threats">${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats, 'threats-active')}${insightCard('crosshair', 'Requêtes suspectes', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats, 'threats-requests')}${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires', highRisk ? 'warning' : 'good', 'threats-risk')}${insightCard('route', 'Chemins visés', number.format(data.topPaths.filter((item) => Number(item.threats) > 0).length), 'parmi les principaux chemins', Number(s.scanners || 0) ? tones.threats : 'good', 'threats-paths')}</section>`;
   const paths = [...data.topPaths].filter((item) => Number(item.threats) > 0).sort((a, b) => Number(b.threats) - Number(a.threats)).slice(0, 8);
   const sources = data.topIps.filter((item) => Number(item.scanners) > 0).slice(0, 8);
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Pression hostile dans le temps', `Signaux de scan · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'scanners', label: 'Requêtes suspectes', className: 'scanner' }], 'signaux / intervalle'))}</div><div class="subject-aside">${panel('Chemins ciblés', 'Endpoints sensibles ou explorés', compactBars(paths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.threats, 'scanner'))}${panel('Sources prioritaires', 'Classées par risque et volume suspect', compactBars(sources, (item) => ipIdentity(item, true), (item) => item.scanners, 'scanner'))}</div></div>${detailEvents('Événements de menace récents', 'Détail technique à ouvrir seulement si nécessaire', events)}`;
@@ -687,7 +837,7 @@ function threatsView(data, events) {
 function errorsView(data) {
   const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
   const failingPaths = [...data.topPaths].filter((item) => Number(item.server_errors) > 0).sort((a, b) => Number(b.server_errors) - Number(a.server_errors));
-  const intro = `<section class="detail-signals detail-focus-errors">${insightCard('triangle-alert', 'Taux 5xx', percent(signals.errorRate), `${number.format(s.errors || 0)} réponses serveur`, tones.errors)}${insightCard('users-round', 'Origines touchées', number.format(s.error_origins || 0), 'adresses ayant reçu au moins une 5xx', tones.errors)}${insightCard('route-off', 'Chemins défaillants', number.format(failingPaths.length), 'parmi les chemins principaux', tones.errors)}${insightCard('circle-check', 'Réussite HTTP', percent(1 - signals.errorRate), 'requêtes hors erreurs serveur')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-errors">${insightCard('triangle-alert', 'Taux 5xx', percent(signals.errorRate), `${number.format(s.errors || 0)} réponses serveur`, tones.errors, 'errors-rate')}${insightCard('users-round', 'Origines touchées', number.format(s.error_origins || 0), 'adresses ayant reçu au moins une 5xx', tones.errors, 'errors-origins')}${insightCard('route-off', 'Chemins défaillants', number.format(failingPaths.length), 'parmi les chemins principaux', tones.errors, 'errors-paths')}${insightCard('circle-check', 'Réussite HTTP', percent(1 - signals.errorRate), 'requêtes hors erreurs serveur', tones.errors, 'errors-success')}</section>`;
   const codes = data.statusCodes.filter((item) => Number(item.status) >= 500);
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Erreurs serveur dans le temps', `Réponses HTTP 5xx · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'server_errors', label: 'Erreurs 5xx', className: 'error' }], 'erreurs / intervalle'))}</div><div class="subject-aside">${panel('Codes retournés', 'Répartition des réponses 5xx', compactBars(codes, (item) => `<span>HTTP ${esc(item.status)}</span>`, (item) => item.count, 'error'))}${panel('Chemins les plus touchés', 'Priorisés par nombre d’erreurs', compactBars(failingPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.server_errors, 'error'))}</div></div>${detailEvents('Dernières erreurs serveur', 'Requêtes ayant reçu une réponse HTTP 5xx', data.recentErrors)}`;
 }
@@ -695,7 +845,10 @@ function errorsView(data) {
 function latencyView(data) {
   const s = data.summary, tones = metricTones(data);
   const slowPaths = [...data.topPaths].sort((a, b) => Number(b.avg_ms) - Number(a.avg_ms)).slice(0, 8);
-  const intro = `<section class="detail-signals detail-focus-latency">${insightCard('timer', 'Médiane p50', `${number.format(s.p50_ms || 0)} ms`, 'une requête sur deux est plus rapide')}${insightCard('gauge', 'Latence p95', `${number.format(s.p95_ms || 0)} ms`, 'seuil de confort utilisateur', tones.latency)}${insightCard('alarm-clock', 'Latence p99', `${number.format(s.p99_ms || 0)} ms`, 'cas les plus lents', tones.latency)}${insightCard('snail', 'Requêtes lentes', number.format(s.slow_requests || 0), 'temps de réponse supérieur à 1 s', tones.latency)}</section>`;
+  const p50Tone = Number(s.p50_ms || 0) >= 900 ? 'critical' : Number(s.p50_ms || 0) >= 400 ? 'warning' : 'good';
+  const p99Tone = Number(s.p99_ms || 0) >= 3000 ? 'critical' : Number(s.p99_ms || 0) >= 1200 ? 'warning' : 'good';
+  const slowTone = Number(s.slow_requests || 0) / Math.max(1, Number(s.total || 0)) >= .05 ? 'critical' : Number(s.slow_requests || 0) ? 'warning' : 'good';
+  const intro = `<section class="detail-signals detail-focus-latency">${insightCard('timer', 'Médiane p50', `${number.format(s.p50_ms || 0)} ms`, 'une requête sur deux est plus rapide', p50Tone, 'latency-p50')}${insightCard('gauge', 'Latence p95', `${number.format(s.p95_ms || 0)} ms`, 'seuil de confort utilisateur', tones.latency, 'latency-p95')}${insightCard('alarm-clock', 'Latence p99', `${number.format(s.p99_ms || 0)} ms`, 'cas les plus lents', p99Tone, 'latency-p99')}${insightCard('snail', 'Requêtes lentes', number.format(s.slow_requests || 0), 'temps de réponse supérieur à 1 s', slowTone, 'latency-slow')}</section>`;
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Temps de réponse dans le temps', `Moyenne et pointe par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'avg_ms', label: 'Moyenne', className: 'automation' }, { key: 'max_ms', label: 'Pointe', className: 'error' }], 'millisecondes'))}</div><div class="subject-aside">${panel('Distribution des réponses', 'Du plus rapide au plus lent', compactBars(data.latencyBuckets, (item) => `<span>${esc(item.bucket)}</span>`, (item) => item.count, 'automation'))}${panel('Chemins les plus lents', 'Temps moyen observé', compactBars(slowPaths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.avg_ms, 'automation'))}</div></div>${detailEvents('Dernières requêtes lentes', 'Temps de réponse supérieur ou égal à une seconde', data.recentSlow)}`;
 }
 
@@ -733,7 +886,7 @@ async function load() {
     else {
       const requests = [api(`/api/dashboard?${query()}`)];
       if (state.view === 'overview') {
-        requests.push(api(`/api/map?${query()}`));
+        requests.push(api(`/api/map?${query({ classifications: allClassifications })}`));
         requests.push(state.session.demo ? api('/api/demo/scenarios') : Promise.resolve(null));
       }
       const [dashboard, mapData, scenarios] = await Promise.all(requests);
@@ -886,7 +1039,7 @@ async function refreshLiveData() {
   liveRefreshBusy = true;
   try {
     const requests = [api(`/api/dashboard?${query()}`)];
-    if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
+    if (state.view === 'overview') requests.push(api(`/api/map?${query({ classifications: allClassifications })}`));
     const [dashboard, mapData] = await Promise.all(requests);
     state.dashboard = dashboard;
     updateAiWatch();
@@ -895,6 +1048,7 @@ async function refreshLiveData() {
       view.innerHTML = renderSubjectView(state.view, dashboard);
       if (detailWasOpen) view.querySelector('.subject-events')?.setAttribute('open', '');
       activateIcons();
+      if (state.activeSignal && document.querySelector('#signal-dialog')?.open) renderSignalInvestigation(state.activeSignal);
       document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
       return;
     }
@@ -927,13 +1081,12 @@ async function refreshLiveData() {
       const geojson = { type: 'FeatureCollection', features: mapData.points.map((point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [point.location.longitude, point.location.latitude] }, properties: {
         ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk), color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
       } })) };
-      const pulseFeatures = geojson.features.filter((feature) => Number(feature.properties.requests) > Number(state.mapPointRequests?.get(feature.properties.ip) || 0));
-      state.map?.getSource('traffic')?.setData(geojson);
+      state.mapGeojson = geojson;
+      const pulseFeatures = geojson.features.filter((feature) => state.classifications.includes(feature.properties.classification) && Number(feature.properties.requests) > Number(state.mapPointRequests?.get(feature.properties.ip) || 0));
+      applyMapClassificationFilter(true);
       state.mapPointRequests = new Map(mapData.points.map((point) => [point.ip, Number(point.requests)]));
       animateMapPulses(state.map, pulseFeatures);
       updateCountryRanking(mapData);
-      const count = document.querySelector('#map-count span');
-      if (count) count.textContent = `${number.format(mapData.points.length)} origine${mapData.points.length > 1 ? 's' : ''} · live`;
     }
     document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
   } catch (error) {
@@ -1031,6 +1184,7 @@ document.querySelector('#ai-reports').addEventListener('click', async () => {
 });
 document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
 document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
+document.querySelector('#signal-dialog-close').addEventListener('click', () => document.querySelector('#signal-dialog').close());
 document.querySelector('#period-close').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-cancel').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-value').addEventListener('input', refreshPeriodEditor);
@@ -1049,6 +1203,27 @@ document.querySelector('#period-form').addEventListener('submit', (event) => {
   load();
 });
 document.addEventListener('click', (event) => {
+  const signalOpen = event.target.closest('[data-signal-open]');
+  if (signalOpen && !event.target.closest('.signal-help')) {
+    state.activeSignal = signalOpen.dataset.signalOpen;
+    renderSignalInvestigation(state.activeSignal);
+    const dialog = document.querySelector('#signal-dialog');
+    if (!dialog.open) dialog.showModal();
+    return;
+  }
+  const signalAckItem = event.target.closest('[data-signal-ack-item]');
+  if (signalAckItem && state.activeSignal) {
+    state.acknowledgedSignals.add(signalAckId(state.activeSignal, signalAckItem.dataset.signalAckItem));
+    saveAcknowledgedSignals();
+    refreshSignalSurfaces();
+    return;
+  }
+  if (event.target.closest('[data-signal-ack-all]') && state.activeSignal) {
+    state.acknowledgedSignals.add(signalAckId(state.activeSignal));
+    saveAcknowledgedSignals();
+    refreshSignalSurfaces();
+    return;
+  }
   if (event.target.closest('#map-count')) {
     document.querySelector('#country-dialog').showModal();
     return;
@@ -1082,13 +1257,13 @@ document.addEventListener('click', (event) => {
     if (selected.has(value) && selected.size > 1) selected.delete(value); else selected.add(value);
     state.classifications = [...selected];
     syncClassificationControls();
-    load();
+    applyMapClassificationFilter();
     return;
   }
   if (event.target.closest('[data-map-classification-all]')) {
     state.classifications = [...allClassifications];
     syncClassificationControls();
-    load();
+    applyMapClassificationFilter();
     return;
   }
   const reportOpen = event.target.closest('[data-report-open]');
@@ -1143,6 +1318,15 @@ document.addEventListener('click', (event) => {
   if (ipButton) openIp(ipButton.dataset.ip);
 });
 document.addEventListener('keydown', (event) => {
+  const signalLink = event.target.matches?.('[data-signal-open]') ? event.target : null;
+  if (signalLink && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    state.activeSignal = signalLink.dataset.signalOpen;
+    renderSignalInvestigation(state.activeSignal);
+    const dialog = document.querySelector('#signal-dialog');
+    if (!dialog.open) dialog.showModal();
+    return;
+  }
   const metricLink = event.target.matches?.('[data-metric-view]') ? event.target : null;
   if (!metricLink || !['Enter', ' '].includes(event.key)) return;
   event.preventDefault();

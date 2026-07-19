@@ -36,7 +36,7 @@ test('la carte utilise le rendu vectoriel local et des marqueurs detailles en de
   assert.match(app, /Natural Earth · rendu local/);
   assert.doesNotMatch(html, /leaflet\.css/);
   assert.match(app, /clusterProperties/);
-  assert.match(app, /singleColor/);
+  assert.match(app, /const clusterColor = \['case'/);
   assert.match(app, /cluster: !demoMarkers/);
 });
 
@@ -55,8 +55,21 @@ test('la carte utilise une periode visuelle et sa legende comme filtre', () => {
   assert.match(html, /id="period-dialog"/);
   assert.match(server, /normalizeRange\(url\.searchParams\.get\('range'\)\)/);
   assert.match(app, /data-map-classification/);
+  assert.match(app, /function applyMapClassificationFilter/);
+  assert.match(app, /getSource\('traffic'\)\?\.setData\(visible\)/);
+  assert.match(app, /Tout afficher/);
   assert.match(app, /filterHome\.hidden = true/);
   assert.doesNotMatch(app, /map-filter-slot[\s\S]{0,200}append\(filterBar\)/);
+});
+
+test('les vues métier ouvrent un troisième niveau actionnable', () => {
+  assert.match(html, /id="signal-dialog"/);
+  assert.match(app, /data-signal-open/);
+  assert.match(app, /data-signal-ack-item/);
+  assert.match(app, /data-signal-ack-all/);
+  assert.match(app, /acknowledgedSignals/);
+  assert.match(app, /signal-help/);
+  for (const topic of ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins']) assert.match(app, new RegExp(`${topic}-`));
 });
 
 test('la veille GPT rassure et conserve la question en direct', () => {

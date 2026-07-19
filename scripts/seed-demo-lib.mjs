@@ -41,6 +41,13 @@ export function annualTrafficProfile(ageDays) {
 
   return {
     weight,
+    latencyFactor: 1
+      + 0.34 * gaussian(ageDays, 42, 7)
+      + 1.65 * gaussian(ageDays, 142, 6)
+      + 0.48 * gaussian(ageDays, 214, 10)
+      + 0.72 * gaussian(ageDays, 278, 8)
+      + 1.08 * gaussian(ageDays, 330, 6)
+      + 0.12 * Math.sin((ageDays / 365) * Math.PI * 8 + 1.1),
     scannerRate: 0.006 + 0.34 * gaussian(ageDays, 330, 4),
     robotRate: 0.13 + 0.48 * gaussian(ageDays, 278, 6),
     automationRate: 0.055 + 0.38 * gaussian(ageDays, 214, 9),
@@ -232,7 +239,10 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
     const path = scanner ? scannerPaths[index % scannerPaths.length] : normalPaths[Math.floor(random() * normalPaths.length)];
     const statusRoll = random();
     const status = scanner ? (index % 17 === 0 ? 429 : 404) : error ? (index % 2 ? 502 : 503) : statusRoll < 0.028 ? 404 : 200;
-    events.push(makeEvent({ occurredAt, host: random() < 0.7 ? 'neuribrain.com' : 'truemoment.fr', ip, country: countries[index % countries.length], method: random() < 0.035 ? 'POST' : 'GET', path, status, bytes: 420 + Math.floor(random() * 38_000), requestMs: 4 + Math.floor(random() * 145), userAgent, cfRay: `demo-baseline-${index}` }));
+    const normalLatency = 8 + Math.floor(random() * 125 * profile.latencyFactor);
+    const slowTail = random() < 0.004 * profile.latencyFactor ? 850 + Math.floor(random() * 2600 * profile.latencyFactor) : 0;
+    const requestMs = error ? 650 + Math.floor(random() * 2100 * profile.latencyFactor) : normalLatency + slowTail;
+    events.push(makeEvent({ occurredAt, host: random() < 0.7 ? 'neuribrain.com' : 'truemoment.fr', ip, country: countries[index % countries.length], method: random() < 0.035 ? 'POST' : 'GET', path, status, bytes: 420 + Math.floor(random() * 38_000), requestMs, userAgent, cfRay: `demo-baseline-${index}` }));
   }
 
   const scenarios = scenarioDefinitions(now);
@@ -249,7 +259,7 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
   }
 
   const catalog = scenarios.map(({ analysis, count, actualCount, ...scenario }) => ({ ...scenario, eventCount: actualCount, analysisAvailable: true }));
-  database.setMeta('demo_dataset_version', '3');
+  database.setMeta('demo_dataset_version', '4');
   database.setMeta('demo_generated_at', now);
   database.setMeta('demo_event_count', events.length);
   database.setMeta('demo_scenarios', JSON.stringify(catalog));
