@@ -17,6 +17,13 @@ function fmtDate(value, options = {}) {
   return new Intl.DateTimeFormat('fr-FR', { ...defaults, ...formatOptions }).format(new Date(Number(value)));
 }
 function fmtBytes(value) { const units = ['o', 'Ko', 'Mo', 'Go', 'To']; let v = Number(value) || 0; let i = 0; while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; } return `${bytes.format(v)} ${units[i]}`; }
+function formatBucket(value) {
+  const minutes = Number(value) / 60000;
+  if (minutes < 60) return `de ${number.format(minutes)} min`;
+  const hours = minutes / 60;
+  if (hours < 24) return `de ${number.format(hours)} h`;
+  return `de ${number.format(hours / 24)} j`;
+}
 function countryName(code) { try { return countries.of(code) || code || 'Pays inconnu'; } catch { return code || 'Pays inconnu'; } }
 function deviceName(client) { return deviceLabels[client?.type] || deviceLabels.unknown; }
 function deviceDetail(client) { return [client?.browser, client?.os, client?.model].filter(Boolean).join(' · '); }
@@ -66,16 +73,32 @@ function metric(label, value, detail, icon, tone = '') {
 
 function chart(rows) {
   if (!rows.length) return '<div class="empty">Aucune activite sur cette periode</div>';
-  const width = 900, height = 220, pad = 16;
-  const max = Math.max(1, ...rows.map((row) => Number(row.total)));
-  const point = (row, index, key) => `${pad + index * (width - pad * 2) / Math.max(1, rows.length - 1)},${height - pad - Number(row[key] || 0) * (height - pad * 2) / max}`;
-  const total = rows.map((row, index) => point(row, index, 'total')).join(' ');
-  const scanners = rows.map((row, index) => point(row, index, 'scanners')).join(' ');
-  const area = `${pad},${height - pad} ${total} ${width - pad},${height - pad}`;
-  return `<svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Evolution des requetes">
-    <line class="grid" x1="${pad}" y1="${height * .25}" x2="${width - pad}" y2="${height * .25}"/><line class="grid" x1="${pad}" y1="${height * .5}" x2="${width - pad}" y2="${height * .5}"/><line class="grid" x1="${pad}" y1="${height * .75}" x2="${width - pad}" y2="${height * .75}"/>
-    <polygon class="area" points="${area}"/><polyline class="line" points="${total}"/><polyline class="scanner-line" points="${scanners}"/>
-  </svg>`;
+  const width = 920, height = 270, left = 54, right = 16, top = 14, bottom = 42;
+  const series = [
+    { classification: 'unknown', key: 'humans', label: 'Humain', className: 'human' },
+    { classification: 'robot', key: 'robots', label: 'Robot', className: 'robot' },
+    { classification: 'scanner', key: 'scanners', label: 'Suspect', className: 'scanner' },
+    { classification: 'automation', key: 'automations', label: 'Automatisation', className: 'automation' },
+    { classification: 'error', key: 'errors', label: 'Erreur', className: 'error' }
+  ].filter((item) => state.classifications.includes(item.classification));
+  const maxValue = Math.max(1, ...rows.flatMap((row) => series.map((item) => Number(row[item.key] || 0))));
+  const magnitude = 10 ** Math.floor(Math.log10(maxValue));
+  const step = Math.max(1, Math.ceil(maxValue / magnitude / 4) * magnitude);
+  const yMax = Math.ceil(maxValue / step) * step;
+  const x = (index) => left + index * (width - left - right) / Math.max(1, rows.length - 1);
+  const y = (value) => top + (yMax - Number(value || 0)) * (height - top - bottom) / yMax;
+  const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, index) => index * step);
+  const xIndexes = [...new Set(Array.from({ length: Math.min(6, rows.length) }, (_, index) => Math.round(index * (rows.length - 1) / Math.max(1, Math.min(6, rows.length) - 1))))];
+  const xLabel = (value) => new Intl.DateTimeFormat('fr-FR', state.range === '1h' || state.range === '6h'
+    ? { hour: '2-digit', minute: '2-digit' }
+    : state.range === '24h' || state.range === '7d'
+      ? { weekday: 'short', hour: '2-digit' }
+      : { day: '2-digit', month: 'short' }).format(new Date(Number(value)));
+  const yGrid = yTicks.map((value) => `<g><line class="chart-grid" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"/><text class="chart-axis-label" x="${left - 9}" y="${y(value) + 4}" text-anchor="end">${number.format(value)}</text></g>`).join('');
+  const xGrid = xIndexes.map((index) => `<g><line class="chart-tick" x1="${x(index)}" y1="${height - bottom}" x2="${x(index)}" y2="${height - bottom + 5}"/><text class="chart-axis-label" x="${x(index)}" y="${height - 16}" text-anchor="middle">${esc(xLabel(rows[index].bucket))}</text></g>`).join('');
+  const paths = series.map((item) => `<polyline class="chart-series ${item.className}" points="${rows.map((row, index) => `${x(index)},${y(row[item.key])}`).join(' ')}"/>`).join('');
+  const targets = series.flatMap((item) => rows.map((row, index) => `<circle class="chart-target" cx="${x(index)}" cy="${y(row[item.key])}" r="7" tabindex="0" data-series="${esc(item.label)}" data-value="${Number(row[item.key] || 0)}" data-time="${Number(row.bucket)}"><title>${esc(item.label)} : ${number.format(row[item.key] || 0)} requêtes · ${esc(xLabel(row.bucket))}</title></circle>`)).join('');
+  return `<div class="chart-shell"><svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="activity-chart-title activity-chart-desc"><title id="activity-chart-title">Requêtes par nature dans le temps</title><desc id="activity-chart-desc">Séries humaines, robots, suspectes, automatisées et erreurs selon les filtres actifs.</desc>${yGrid}${xGrid}<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${height - bottom}"/><line class="chart-axis" x1="${left}" y1="${height - bottom}" x2="${width - right}" y2="${height - bottom}"/>${paths}${targets}<text class="chart-unit" x="${left}" y="10">requêtes / intervalle</text></svg><div class="chart-tooltip" role="status" hidden></div></div><div class="chart-legend">${series.map((item) => `<span class="${item.className}">${item.label}</span>`).join('')}</div>`;
 }
 
 function distribution(rows) {
@@ -248,7 +271,7 @@ function overview(data, showMap = true) {
   return `${showMap ? mapPanel() : ''}<section class="metrics ${showMap ? 'metrics-compact' : ''}">
     ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total)}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips)}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot)}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner)}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error)}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency)}
   </section><div class="dashboard-grid"><div class="stack">
-    ${panel('Activite', 'Requetes par heure', `${chart(data.timeline)}<div class="legend"><span>Requetes</span><span class="danger">Suspects</span></div>`)}
+    ${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}
     ${panel('Derniers evenements', 'Lecture directe des journaux', eventRows(data.recent))}
   </div><div class="stack">
     ${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}
@@ -266,41 +289,53 @@ function destroyMap() {
 function renderWorldMap(data) {
   const toolkit = globalThis.NeuribrainMap;
   const container = document.querySelector('#world-map');
-  if (!container || !toolkit?.L || !toolkit?.countries) return;
-  const { L } = toolkit;
-  const map = L.map(container, {
-    minZoom: 1,
-    maxZoom: 8,
-    zoomControl: true,
-    attributionControl: true,
-    maxBounds: [[-85, -190], [85, 190]],
-    maxBoundsViscosity: 1
+  if (!container || !toolkit?.maplibregl || !toolkit?.countries) return;
+  const { maplibregl, countries, borders } = toolkit;
+  const map = new maplibregl.Map({
+    container, center: [8, 20], zoom: 1.15, minZoom: 0.8, maxZoom: 8,
+    attributionControl: false, renderWorldCopies: false,
+    style: { version: 8, sources: { countries: { type: 'geojson', data: countries }, borders: { type: 'geojson', data: borders } }, layers: [
+      { id: 'ocean', type: 'background', paint: { 'background-color': '#dcecf4' } },
+      { id: 'land', type: 'fill', source: 'countries', paint: { 'fill-color': '#f7f8f4', 'fill-opacity': 1 } },
+      { id: 'borders', type: 'line', source: 'borders', paint: { 'line-color': '#71808b', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.65, 5, 1.35], 'line-opacity': 0.82 } }
+    ] }
   });
   state.map = map;
-  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>');
-  map.attributionControl.addAttribution('Natural Earth');
-  L.geoJSON(toolkit.countries, {
-    interactive: false,
-    style: { color: '#ffffff', weight: 0.7, fillColor: '#dbe4e9', fillOpacity: 1 }
-  }).addTo(map);
-  map.fitBounds([[-58, -178], [78, 178]], { padding: [8, 8] });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Natural Earth · rendu local' }));
   const colors = { unknown: '#13875b', human: '#13875b', robot: '#6941c6', scanner: '#c23b3b', automation: '#a95d00', error: '#7a4242' };
   const points = Array.isArray(data?.points) ? data.points : [];
-  for (const point of points) {
-    const color = colors[point.classification] || '#2463eb';
-    const radius = Math.min(18, 5 + Math.log2(Math.max(1, Number(point.requests))) * 1.8);
-    const popup = `<div class="map-popup"><div>${status(point.classification)}<strong>${number.format(point.requests)} requete${Number(point.requests) > 1 ? 's' : ''}</strong></div>${point.label ? `<b>${esc(point.label)}</b>` : ''}<button class="ip-button" data-ip="${esc(point.ip)}">${esc(point.ip)}</button><span>${esc(locationName(point))}</span><small>${esc(deviceName(point.client))} · risque ${esc(point.risk)}</small></div>`;
-    L.circleMarker([point.location.latitude, point.location.longitude], {
-      radius,
-      color: '#ffffff',
-      weight: 2,
-      fillColor: color,
-      fillOpacity: 0.88
-    }).bindPopup(popup, { minWidth: 220 }).addTo(map);
-  }
+  const geojson = { type: 'FeatureCollection', features: points.map((point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [point.location.longitude, point.location.latitude] }, properties: {
+    ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk),
+    color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
+  } })) };
+  map.on('load', () => {
+    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: true, clusterMaxZoom: 5, clusterRadius: 46 });
+    map.addLayer({ id: 'traffic-clusters', type: 'circle', source: 'traffic', filter: ['has', 'point_count'], paint: {
+      'circle-color': '#2463eb', 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+      'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 50, 24, 200, 30]
+    } });
+    map.addLayer({ id: 'traffic-points', type: 'circle', source: 'traffic', filter: ['!', ['has', 'point_count']], paint: {
+      'circle-color': ['get', 'color'], 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+      'circle-radius': ['interpolate', ['linear'], ['get', 'requests'], 1, 6, 50, 10, 250, 15, 1000, 20]
+    } });
+    map.on('click', 'traffic-clusters', async (event) => {
+      const feature = map.queryRenderedFeatures(event.point, { layers: ['traffic-clusters'] })[0];
+      const zoom = await map.getSource('traffic').getClusterExpansionZoom(feature.properties.cluster_id);
+      map.easeTo({ center: feature.geometry.coordinates, zoom });
+    });
+    map.on('click', 'traffic-points', (event) => {
+      const feature = event.features[0], point = feature.properties;
+      const popup = `<div class="map-popup"><div>${status(point.classification)}<strong>${number.format(point.requests)} requete${Number(point.requests) > 1 ? 's' : ''}</strong></div>${point.label ? `<b>${esc(point.label)}</b>` : ''}<button class="ip-button" data-ip="${esc(point.ip)}">${esc(point.ip)}</button><span>${esc(point.locationName)}</span><small>${esc(point.deviceName)} · risque ${esc(point.risk)}</small></div>`;
+      new maplibregl.Popup({ offset: 14, closeButton: true }).setLngLat(feature.geometry.coordinates).setHTML(popup).addTo(map);
+    });
+    for (const layer of ['traffic-clusters', 'traffic-points']) {
+      map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
+    }
+  });
   document.querySelector('#map-count').textContent = `${number.format(points.length)} origine${points.length > 1 ? 's' : ''}`;
   document.querySelector('#map-empty').hidden = points.length !== 0;
-  setTimeout(() => map.invalidateSize(), 0);
 }
 
 function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
@@ -491,5 +526,19 @@ document.addEventListener('click', (event) => {
   const ipButton = event.target.closest('[data-ip]');
   if (ipButton) openIp(ipButton.dataset.ip);
 });
+function showChartTooltip(target) {
+  const shell = target.closest('.chart-shell'), tooltip = shell?.querySelector('.chart-tooltip');
+  if (!shell || !tooltip) return;
+  const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(Number(target.dataset.time)));
+  tooltip.innerHTML = `<strong>${esc(target.dataset.series)}</strong><span>${number.format(target.dataset.value)} requête${Number(target.dataset.value) > 1 ? 's' : ''}</span><small>${esc(date)}</small>`;
+  tooltip.hidden = false;
+  const point = target.getBoundingClientRect(), box = shell.getBoundingClientRect();
+  tooltip.style.left = `${Math.min(box.width - 130, Math.max(6, point.left - box.left - 55))}px`;
+  tooltip.style.top = `${Math.max(6, point.top - box.top - 72)}px`;
+}
+document.addEventListener('pointerover', (event) => { const target = event.target.closest?.('.chart-target'); if (target) showChartTooltip(target); });
+document.addEventListener('pointerout', (event) => { const shell = event.target.closest?.('.chart-shell'); const tooltip = shell?.querySelector('.chart-tooltip'); if (tooltip) tooltip.hidden = true; });
+document.addEventListener('focusin', (event) => { if (event.target.matches?.('.chart-target')) showChartTooltip(event.target); });
+document.addEventListener('focusout', (event) => { const tooltip = event.target.closest?.('.chart-shell')?.querySelector('.chart-tooltip'); if (tooltip) tooltip.hidden = true; });
 window.addEventListener('hashchange', () => { const next = location.hash.slice(1); if (next && next !== state.view) setView(next); });
 activateIcons(); setView(state.view);

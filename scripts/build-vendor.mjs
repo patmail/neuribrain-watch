@@ -21,4 +21,6 @@ await build({
   minify: true,
   outfile: path.join(vendor, 'map.js')
 });
-fs.copyFileSync(path.join(root, 'node_modules', 'leaflet', 'dist', 'leaflet.css'), path.join(vendor, 'leaflet.css'));
+const mapBundle = path.join(vendor, 'map.js');
+fs.writeFileSync(mapBundle, fs.readFileSync(mapBundle, 'utf8').replace(/[ \t]+$/gm, ''));
+fs.copyFileSync(path.join(root, 'node_modules', 'maplibre-gl', 'dist', 'maplibre-gl.css'), path.join(vendor, 'maplibre-gl.css'));

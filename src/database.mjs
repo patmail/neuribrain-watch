@@ -188,6 +188,10 @@ function addClassificationFilter(filters, where, params) {
 
 export function queryDashboard(db, filters) {
   const start = rangeStart(filters.range);
+  const bucketMs = {
+    '1h': 300_000, '6h': 1_800_000, '24h': 3_600_000, '7d': 21_600_000,
+    '30d': 86_400_000, '90d': 86_400_000, '365d': 604_800_000
+  }[filters.range] || 3_600_000;
   const where = ['occurred_at >= ?'];
   const params = [start];
   if (filters.host) { where.push('host = ?'); params.push(filters.host); }
@@ -197,9 +201,11 @@ export function queryDashboard(db, filters) {
     SUM(classification = 'robot') robots, SUM(classification = 'scanner') scanners,
     SUM(status >= 500) errors, ROUND(AVG(request_ms)) avg_ms,
     COALESCE(SUM(bytes), 0) bytes FROM events WHERE ${clause}`).get(...params);
-  const timeline = db.prepare(`SELECT (occurred_at / 3600000) * 3600000 bucket, COUNT(*) total,
-    SUM(classification = 'scanner') scanners, SUM(classification = 'robot') robots,
-    SUM(status >= 500) errors FROM events WHERE ${clause} GROUP BY bucket ORDER BY bucket`).all(...params);
+  const timeline = db.prepare(`SELECT CAST(occurred_at / ? AS INTEGER) * ? bucket, COUNT(*) total,
+    SUM(classification = 'unknown') humans, SUM(classification = 'robot') robots,
+    SUM(classification = 'scanner') scanners, SUM(classification = 'automation') automations,
+    SUM(classification = 'error') errors FROM events WHERE ${clause} GROUP BY bucket ORDER BY bucket`)
+    .all(bucketMs, bucketMs, ...params);
   const topIps = db.prepare(`WITH ranked AS (
     SELECT *, ROW_NUMBER() OVER (PARTITION BY ip ORDER BY occurred_at DESC, id DESC) position
     FROM events WHERE ${clause}
@@ -216,7 +222,7 @@ export function queryDashboard(db, filters) {
     (SELECT label FROM ip_tags WHERE ip_tags.ip = events.ip) label,
     country, method, path, status, request_ms, user_agent, classification, bot_name, risk_score
     FROM events WHERE ${clause} ORDER BY occurred_at DESC LIMIT 30`).all(...params);
-  return { start, summary, timeline, topIps, topPaths, classifications, recent };
+  return { start, bucketMs, summary, timeline, topIps, topPaths, classifications, recent };
 }
 
 export function queryMapPoints(db, filters) {
@@ -308,7 +314,7 @@ export function queryIpInvestigation(db, ip, range, now = Date.now()) {
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY ${column}
     ORDER BY requests DESC LIMIT ?`).all(...args, limit);
   const bucketMs = ['30d', '90d', '365d'].includes(range) ? 86_400_000 : 3_600_000;
-  const timeline = db.prepare(`SELECT (occurred_at / ?) * ? bucket, COUNT(*) requests,
+  const timeline = db.prepare(`SELECT CAST(occurred_at / ? AS INTEGER) * ? bucket, COUNT(*) requests,
     SUM(classification = 'scanner') suspicious, SUM(status >= 400) http_errors
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY bucket ORDER BY bucket`)
     .all(bucketMs, bucketMs, ...args);

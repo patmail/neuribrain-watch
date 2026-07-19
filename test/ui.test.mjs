@@ -20,3 +20,17 @@ test('le journal expose le domaine et les commandes de tri', () => {
   assert.match(app, /site-badge/);
   assert.match(app, /sort: state\.eventSort/);
 });
+
+test('le graphique expose cinq series, des axes et des infobulles accessibles', () => {
+  for (const name of ['human', 'robot', 'scanner', 'automation', 'error']) assert.match(app, new RegExp(`className: '${name}'`));
+  assert.match(app, /chart-axis-label/);
+  assert.match(app, /chart-tooltip/);
+  assert.match(app, /requêtes \/ intervalle/);
+});
+
+test('la carte utilise le rendu vectoriel local et le regroupement des points', () => {
+  assert.match(html, /maplibre-gl\.css/);
+  assert.match(app, /clusterRadius/);
+  assert.match(app, /Natural Earth · rendu local/);
+  assert.doesNotMatch(html, /leaflet\.css/);
+});

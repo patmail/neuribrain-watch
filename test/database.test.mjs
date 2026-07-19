@@ -18,6 +18,9 @@ test('stockage et requetes du dashboard', (context) => {
   const dashboard = queryDashboard(database.raw, { range: '24h', host: '', classification: '' });
   assert.equal(Number(dashboard.summary.total), 2);
   assert.equal(Number(dashboard.summary.scanners), 1);
+  assert.equal(dashboard.bucketMs, 3_600_000);
+  assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.humans), 0), 1);
+  assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.scanners), 0), 1);
   assert.equal(queryEvents(database.raw, { range: '24h', host: '', classification: 'scanner' }).length, 1);
   assert.equal(queryEvents(database.raw, { range: '24h', host: '', classifications: ['unknown', 'scanner'] }).length, 2);
   assert.equal(Number(queryDashboard(database.raw, { range: '24h', host: '', classifications: ['unknown', 'scanner'] }).summary.total), 2);
@@ -27,6 +30,17 @@ test('stockage et requetes du dashboard', (context) => {
   assert.equal(dashboard.topIps[0].user_agent, 'curl/8');
   assert.equal(queryMapPoints(database.raw, { range: '24h', host: '', classification: '' }).length, 2);
   assert.equal(queryMapPoints(database.raw, { range: '24h', host: '', classification: 'scanner' })[0].ip, '198.51.100.2');
+});
+
+test('la granularite des graphiques reste bornee selon la periode', (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'observatory-timeline-test-'));
+  const database = openDatabase(path.join(directory, 'test.sqlite'));
+  context.after(() => { database.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  database.insertEvent(normalizeEvent({ time: new Date().toISOString(), host: 'neuribrain.com', ip: '192.0.2.9', path: '/', status: 200, userAgent: 'Mozilla/5.0' }));
+  const base = { host: '', classifications: [] };
+  assert.equal(queryDashboard(database.raw, { ...base, range: '1h' }).bucketMs, 300_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '7d' }).bucketMs, 21_600_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '365d' }).bucketMs, 604_800_000);
 });
 
 test('les entrees externes restent des donnees et ne deviennent jamais du SQL', (context) => {
