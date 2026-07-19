@@ -8,12 +8,15 @@ donner au modèle un accès direct aux journaux, à SQLite ou au serveur.
 
 - Source restaurée le 19 juillet 2026 depuis la dernière sauvegarde VPS locale vérifiée.
 - Données de production, journaux, bases SQLite, secrets et configuration d'identité exclus.
-- Version de référence : `0.1.0`.
-- Build reproductible et 27 tests automatisés réussis.
+- Version de référence : `0.5.0`.
+- Build reproductible et 36 tests automatisés réussis.
 - Projet privé en cours de préparation pour l'OpenAI Build Week 2026.
 
 Le produit déployé reste protégé par Cloudflare Access et par une validation JWT applicative.
-Le mode de démonstration local n'utilise que des événements synthétiques.
+Le mode de démonstration local n'utilise que des événements synthétiques. Son jeu de données
+contient 336 744 requêtes sur un an et six scénarios guidés avec analyses IA préchargées :
+campagne légitime, scan nocturne, panne applicative, scraping distribué, crawl de moteurs et
+tâche programmée.
 
 ## Fonctionnalités existantes
 

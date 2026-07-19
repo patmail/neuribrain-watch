@@ -281,6 +281,17 @@ const server = http.createServer(async (request, response) => {
       geolocation: config.demoMode || geoLocator.available, demo: config.demoMode,
       analyst: { configured: config.demoMode || analyst.configured, model: config.demoMode ? 'gpt-5.6-sol-demo' : analyst.model }
     });
+    if (url.pathname === '/api/demo/scenarios') {
+      if (!config.demoMode) return json(response, 404, { error: 'Introuvable' });
+      let scenarios = [];
+      try { scenarios = JSON.parse(database.getMeta('demo_scenarios') || '[]'); } catch { /* Metadata is optional. */ }
+      return json(response, 200, {
+        datasetVersion: database.getMeta('demo_dataset_version'),
+        generatedAt: Number(database.getMeta('demo_generated_at')) || null,
+        eventCount: Number(database.getMeta('demo_event_count')) || 0,
+        scenarios: Array.isArray(scenarios) ? scenarios : []
+      });
+    }
     if (url.pathname === '/api/dashboard') {
       const dashboard = queryDashboard(database.raw, filters(url));
       dashboard.topIps = dashboard.topIps.map((item) => ({ ...item, client: parseClient(item.user_agent), location: config.demoMode ? demoLocation(item.ip) : geoLocator.lookup(item.ip) }));

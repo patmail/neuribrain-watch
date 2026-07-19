@@ -1,5 +1,5 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, map: null, analysisTarget: null };
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null };
 const titles = { overview: ["Vue d'ensemble", 'Supervision privee'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
 const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
@@ -266,9 +266,19 @@ function mapPanel() {
   return `<section class="panel map-panel"><header class="panel-header"><div><h2>Origine du trafic</h2><p>Position approximative des adresses IP observees</p></div><span class="map-count" id="map-count">0 origine</span></header><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
 }
 
-function overview(data, showMap = true) {
+function scenarioPanel(catalog) {
+  if (!catalog?.scenarios?.length) return '';
+  const cards = catalog.scenarios.map((scenario) => `<article class="scenario-card">
+    <div class="scenario-icon"><i data-lucide="${esc(scenario.icon || 'sparkles')}"></i></div>
+    <div class="scenario-copy"><span class="scenario-badge">${esc(scenario.badge)}</span><h3>${esc(scenario.title)}</h3><p>${esc(scenario.summary)}</p><small>${number.format(scenario.eventCount)} événements · analyse IA prête</small></div>
+    <button class="scenario-action" type="button" data-demo-scenario="${esc(scenario.id)}"><span>Explorer</span><i data-lucide="arrow-right"></i></button>
+  </article>`).join('');
+  return `<section class="panel scenario-panel"><header class="panel-header"><div><h2>Scénarios guidés</h2><p>${number.format(catalog.eventCount)} événements synthétiques sur un an · choisissez une anomalie à expliquer</p></div><span class="map-count">6 CAS IA</span></header><div class="scenario-grid">${cards}</div></section>`;
+}
+
+function overview(data, showMap = true, catalog = null) {
   const s = data.summary;
-  return `${showMap ? mapPanel() : ''}<section class="metrics ${showMap ? 'metrics-compact' : ''}">
+  return `${showMap ? scenarioPanel(catalog) + mapPanel() : ''}<section class="metrics ${showMap ? 'metrics-compact' : ''}">
     ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total)}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips)}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot)}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner)}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error)}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency)}
   </section><div class="dashboard-grid"><div class="stack">
     ${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}
@@ -365,10 +375,14 @@ async function load() {
     if (state.view === 'system') view.innerHTML = await systemView();
     else {
       const requests = [api(`/api/dashboard?${query()}`)];
-      if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
-      const [dashboard, mapData] = await Promise.all(requests);
+      if (state.view === 'overview') {
+        requests.push(api(`/api/map?${query()}`));
+        requests.push(state.session.demo ? api('/api/demo/scenarios') : Promise.resolve(null));
+      }
+      const [dashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
-      if (state.view === 'overview') { view.innerHTML = overview(state.dashboard); renderWorldMap(mapData); }
+      if (scenarios) state.scenarios = scenarios;
+      if (state.view === 'overview') { view.innerHTML = overview(state.dashboard, true, state.scenarios); renderWorldMap(mapData); }
       else if (state.view === 'traffic') view.innerHTML = overview(state.dashboard, false);
       else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
       else {
@@ -418,7 +432,7 @@ async function openIp(ip) {
     const coordinates = Number.isFinite(location?.latitude) && Number.isFinite(location?.longitude) ? `${Number(location.latitude).toFixed(2)}, ${Number(location.longitude).toFixed(2)}` : 'Non disponibles';
     const paths = data.paths.length ? `<div class="distribution">${data.paths.map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill" style="width:${Math.max(4, item.requests / data.paths[0].requests * 100)}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>` : '<div class="empty compact">Aucun chemin</div>';
     const agents = data.agents.map((agent) => `<div class="agent-row"><div><strong>${esc(deviceName(agent.client))}</strong><small>${esc(deviceDetail(agent.client))}</small><code>${esc(agent.user_agent || 'vide')}</code></div><strong>${number.format(agent.requests)}</strong></div>`).join('');
-    const tagEditor = state.session?.demo ? '<div class="sync-banner"><div><strong>Démonstration publique</strong><span>Les données sont synthétiques et cette fiche est en lecture seule.</span></div></div>' : `<form class="tag-editor" id="ip-tag-form"><label><span>Nom de cette IP</span><input id="ip-tag-input" type="text" maxlength="80" autocomplete="off" placeholder="Ex. Pat, téléphone de Pat" value="${esc(data.tag?.label || '')}"></label><div class="tag-actions"><button class="command-button primary" type="submit"><i data-lucide="save"></i>Enregistrer</button>${data.tag ? '<button class="command-button" id="ip-tag-delete" type="button"><i data-lucide="trash-2"></i>Retirer</button>' : ''}</div><p id="ip-tag-feedback">Le nom sera affiché sur tout l’historique associé à cette adresse exacte.</p></form>`;
+    const tagEditor = state.session?.demo ? '<div class="sync-banner demo-readonly"><div><strong>Démonstration publique</strong><span>Les données sont synthétiques et cette fiche est en lecture seule.</span></div></div>' : `<form class="tag-editor" id="ip-tag-form"><label><span>Nom de cette IP</span><input id="ip-tag-input" type="text" maxlength="80" autocomplete="off" placeholder="Ex. Pat, téléphone de Pat" value="${esc(data.tag?.label || '')}"></label><div class="tag-actions"><button class="command-button primary" type="submit"><i data-lucide="save"></i>Enregistrer</button>${data.tag ? '<button class="command-button" id="ip-tag-delete" type="button"><i data-lucide="trash-2"></i>Retirer</button>' : ''}</div><p id="ip-tag-feedback">Le nom sera affiché sur tout l’historique associé à cette adresse exacte.</p></form>`;
     const analystReady = state.session?.analyst?.configured;
     const ipAnalysisLabel = data.ipAnalysis ? (data.ipAnalysis.stale ? 'Actualiser l’IP' : 'Voir l’analyse IP') : 'Analyser l’IP';
     const ipAnalysisButton = `<button class="command-button primary ip-analysis-command ${data.ipAnalysis ? 'cached' : ''}" type="button" data-analysis-ip="${esc(ip)}" data-analysis-range="${esc(state.range)}" ${analystReady && (!state.session?.demo || data.ipAnalysis) ? '' : 'disabled'}><i data-lucide="scan-search"></i><span>${ipAnalysisLabel}</span></button>`;
@@ -493,6 +507,24 @@ function syncClassificationControls() {
   document.querySelector('#classification-all').disabled = robotOnly;
 }
 
+async function exploreScenario(id) {
+  const scenario = state.scenarios?.scenarios?.find((item) => item.id === id);
+  if (!scenario) return;
+  state.range = scenario.range;
+  state.host = scenario.host || '';
+  state.classifications = Array.isArray(scenario.classifications) && scenario.classifications.length ? scenario.classifications : [...allClassifications];
+  document.querySelector('#range').value = state.range;
+  document.querySelector('#host').value = state.host;
+  state.view = 'traffic';
+  history.replaceState(null, '', '#traffic');
+  document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
+  document.querySelector('#view-title').textContent = titles[state.view][0];
+  document.querySelector('#view-eyebrow').textContent = scenario.question || titles[state.view][1];
+  syncClassificationControls();
+  await load();
+  await openIp(scenario.leadIp);
+}
+
 document.querySelectorAll('.nav a').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); setView(link.dataset.view); }));
 document.querySelector('#range').addEventListener('change', (event) => { state.range = event.target.value; load(); });
 document.querySelector('#host').addEventListener('change', (event) => { state.host = event.target.value; load(); });
@@ -511,6 +543,8 @@ let searchTimer; document.querySelector('#search').addEventListener('input', (ev
 document.querySelector('#refresh').addEventListener('click', () => { state.session = null; load(); });
 document.querySelector('#dialog-close').addEventListener('click', () => document.querySelector('#ip-dialog').close());
 document.addEventListener('click', (event) => {
+  const scenarioButton = event.target.closest('[data-demo-scenario]');
+  if (scenarioButton) { exploreScenario(scenarioButton.dataset.demoScenario); return; }
   const sortButton = event.target.closest('[data-event-sort]');
   if (sortButton) {
     const key = sortButton.dataset.eventSort;

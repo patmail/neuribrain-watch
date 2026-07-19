@@ -34,3 +34,10 @@ test('la carte utilise le rendu vectoriel local et le regroupement des points', 
   assert.match(app, /Natural Earth · rendu local/);
   assert.doesNotMatch(html, /leaflet\.css/);
 });
+
+test('la demonstration expose des scenarios guidés avec analyse préchargée', () => {
+  assert.match(app, /Scénarios guidés/);
+  assert.match(app, /data-demo-scenario/);
+  assert.match(app, /exploreScenario/);
+  assert.match(app, /api\/demo\/scenarios/);
+});
