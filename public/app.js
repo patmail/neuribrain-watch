@@ -1,6 +1,6 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
 const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null };
-const titles = { overview: ["Vue d'ensemble", 'Supervision privee'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
+const titles = { overview: ['WATCH Center', 'Veille intelligente'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
 const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
 const view = document.querySelector('#view');
@@ -91,6 +91,29 @@ function metricTones(data) {
     error: ratio(s.errors) >= .05 ? 'critical' : ratio(s.errors) >= .01 ? 'warning' : 'good',
     latency: Number(s.avg_ms || 0) >= 1000 ? 'critical' : Number(s.avg_ms || 0) >= 500 ? 'warning' : 'good'
   };
+}
+
+function updateAiWatch(data) {
+  const banner = document.querySelector('#ai-prompt-preview');
+  const title = document.querySelector('#ai-watch-title');
+  const detail = document.querySelector('#ai-watch-detail');
+  if (!banner || !title || !detail || !data) return;
+  const tones = metricTones(data), values = Object.values(tones);
+  const critical = values.filter((tone) => tone === 'critical').length;
+  const warning = values.filter((tone) => tone === 'warning').length;
+  const tone = critical ? 'critical' : warning ? 'warning' : 'good';
+  banner.classList.remove('tone-good', 'tone-warning', 'tone-critical');
+  banner.classList.add(`tone-${tone}`);
+  title.textContent = tone === 'good'
+    ? 'GPT-5.6 veille : votre système est sain'
+    : tone === 'warning'
+      ? 'GPT-5.6 veille : un signal mérite votre attention'
+      : `GPT-5.6 veille : ${critical} anomalie${critical > 1 ? 's' : ''} prioritaire${critical > 1 ? 's' : ''}`;
+  detail.textContent = tone === 'good'
+    ? 'La dernière vérification ne signale aucune anomalie prioritaire.'
+    : tone === 'warning'
+      ? 'La veille continue. Ouvrez le rapport pour comprendre ce changement.'
+      : 'La veille reste active. Consultez les preuves et le rapport avant toute action.';
 }
 
 function chart(rows) {
@@ -462,6 +485,7 @@ async function load() {
       }
       const [dashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
+      updateAiWatch(dashboard);
       if (scenarios) {
         state.scenarios = scenarios;
         document.querySelector('#history-content').innerHTML = scenarioHistory(scenarios);
@@ -611,6 +635,7 @@ async function refreshLiveData() {
     if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
     const [dashboard, mapData] = await Promise.all(requests);
     state.dashboard = dashboard;
+    updateAiWatch(dashboard);
     const s = dashboard.summary, tones = metricTones(dashboard);
     const values = {
       total: [number.format(s.total), fmtBytes(s.bytes)], ips: [number.format(s.unique_ips), 'Origines observees'],
@@ -703,7 +728,6 @@ document.querySelector('#classification-all').addEventListener('click', () => {
   load();
 });
 let searchTimer; document.querySelector('#search').addEventListener('input', (event) => { state.search = event.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (state.view !== 'events') setView('events'); else load(); }, 350); });
-document.querySelector('#refresh').addEventListener('click', () => { state.session = null; load(); });
 document.querySelector('#dialog-close').addEventListener('click', () => document.querySelector('#ip-dialog').close());
 document.querySelector('#ai-history').addEventListener('click', async () => {
   if (!state.scenarios && state.session?.demo) {
@@ -714,6 +738,8 @@ document.querySelector('#ai-history').addEventListener('click', async () => {
   document.querySelector('#history-dialog').showModal();
 });
 document.querySelector('#history-close').addEventListener('click', () => document.querySelector('#history-dialog').close());
+document.querySelector('#ai-reports').addEventListener('click', () => document.querySelector('#report-dialog').showModal());
+document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
 document.addEventListener('click', (event) => {
   const metricLink = event.target.closest('[data-metric-view]');
   if (metricLink && !event.target.closest('.metric-help')) {

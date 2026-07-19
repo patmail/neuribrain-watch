@@ -53,9 +53,11 @@ test('les filtres rejoignent la carte sur la vue ensemble', () => {
   assert.match(app, /append\(filterBar\)/);
 });
 
-test('le futur assistant GPT dispose de son emplacement sans interaction active', () => {
+test('la veille GPT rassure et conserve la question en direct', () => {
   assert.match(html, /ai-prompt-preview/);
-  assert.match(html, /Interrogez vos données avec GPT-5\.6/);
+  assert.match(html, /GPT-5\.6 veille sur votre système/);
+  assert.match(html, /Question en direct/);
+  assert.match(html, /Rapports programmés/);
   assert.match(html, /ai-prompt-button" type="button" disabled/);
 });
 
@@ -94,6 +96,17 @@ test('la carte live est bornee et anime les nouvelles requetes', () => {
   assert.match(app, /live-pulse-rings/);
   assert.match(app, /animateMapPulses\(state\.map, pulseFeatures\)/);
   assert.match(app, /worldGraticule/);
+});
+
+test('le fond cartographique decoupe les polygones a l antimeridien', () => {
+  const mapEntry = fs.readFileSync(new URL('../scripts/map-entry.js', import.meta.url), 'utf8');
+  assert.match(mapEntry, /splitWorldSeam/);
+  assert.match(mapEntry, /clipVertical/);
+});
+
+test('le header WATCH ne propose plus de rechargement manuel', () => {
+  assert.match(html, /WATCH Center/);
+  assert.doesNotMatch(html, /id="refresh"/);
 });
 
 test('l accueil desktop tient dans le viewport et ses indicateurs sont navigables', () => {
