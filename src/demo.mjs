@@ -52,8 +52,8 @@ export function demoLocation(ip) {
   let seed = 2166136261;
   for (const char of String(ip)) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
   const [city, region, countryName, countryCode, latitude, longitude] = locations[seed % locations.length];
-  const latitudeJitter = (((seed >>> 8) % 1000) / 1000 - 0.5) * 2.8;
-  const longitudeJitter = (((seed >>> 18) % 1000) / 1000 - 0.5) * 3.6;
+  const latitudeJitter = (((seed >>> 8) % 1000) / 1000 - 0.5) * 7;
+  const longitudeJitter = (((seed >>> 18) % 1000) / 1000 - 0.5) * 10;
   return { city, region, countryName, countryCode, latitude: latitude + latitudeJitter, longitude: longitude + longitudeJitter, demo: true };
 }
 

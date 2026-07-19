@@ -67,8 +67,8 @@ function activateIcons() {
   }
 }
 
-function metric(label, value, detail, icon, tone = '') {
-  return `<article class="metric"><div class="metric-head"><span>${esc(label)}</span><i data-lucide="${icon}" class="${tone}"></i></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
+function metric(label, value, detail, icon, tone = '', help = detail) {
+  return `<article class="metric"><div class="metric-head"><span>${esc(label)}</span><span class="metric-help ${tone}" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
 }
 
 function chart(rows) {
@@ -263,31 +263,27 @@ async function analyzeIp(ip, range, refresh = false, start = true) {
 function panel(title, subtitle, content, side = '') { return `<section class="panel"><header class="panel-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${side}</header>${content.startsWith('<div class="table') || content.startsWith('<div class="mobile') ? content : `<div class="panel-body">${content}</div>`}</section>`; }
 
 function mapPanel() {
-  return `<section class="panel map-panel"><header class="panel-header"><div><h2>Origine du trafic</h2><p>Position approximative des adresses IP observees</p></div><span class="map-count" id="map-count">0 origine</span></header><div class="map-filter-slot" id="map-filter-slot"></div><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span><span class="error">Erreur</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
+  return `<section class="panel map-panel"><div class="map-filter-slot" id="map-filter-slot"></div><div class="map-stage"><span class="map-count map-count-overlay" id="map-count">0 origine</span><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span><span class="error">Erreur</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
 }
 
-function scenarioPanel(catalog) {
+function scenarioHistory(catalog) {
   if (!catalog?.scenarios?.length) return '';
   const cards = catalog.scenarios.map((scenario) => `<article class="scenario-card">
     <div class="scenario-icon"><i data-lucide="${esc(scenario.icon || 'sparkles')}"></i></div>
     <div class="scenario-copy"><span class="scenario-badge">${esc(scenario.badge)}</span><h3>${esc(scenario.title)}</h3><p>${esc(scenario.summary)}</p><small>${number.format(scenario.eventCount)} événements · analyse IA prête</small></div>
     <button class="scenario-action" type="button" data-demo-scenario="${esc(scenario.id)}"><span>Explorer</span><i data-lucide="arrow-right"></i></button>
   </article>`).join('');
-  return `<details class="panel scenario-panel"><summary><span><strong>Scénarios guidés</strong><small>${number.format(catalog.eventCount)} événements synthétiques · 6 analyses prêtes</small></span><span class="scenario-toggle"><span>Afficher</span><i data-lucide="chevron-down"></i></span></summary><div class="scenario-grid">${cards}</div></details>`;
+  return `<div class="history-intro"><strong>6 analyses préchargées</strong><span>${number.format(catalog.eventCount)} événements synthétiques sur un an</span></div><div class="scenario-grid">${cards}</div>`;
 }
 
 function overview(data, showMap = true, catalog = null) {
   const s = data.summary;
-  return `${showMap ? scenarioPanel(catalog) + mapPanel() : ''}<section class="metrics ${showMap ? 'metrics-compact' : ''}">
-    ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total)}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips)}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot)}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner)}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error)}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency)}
-  </section><div class="dashboard-grid"><div class="stack">
-    ${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}
-    ${panel('Derniers evenements', 'Lecture directe des journaux', eventRows(data.recent))}
-  </div><div class="stack">
-    ${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}
-    ${panel('IP a surveiller', 'Risque puis volume', `<div class="distribution">${data.topIps.slice(0, 7).map((item) => `<div class="bar-row">${ipIdentity(item, true)}<div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.max(3, Number(item.risk))}%"></div></div>${risk(item.risk)}</div>`).join('')}</div>`)}
-    ${panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`)}
-  </div></div>`;
+  const metrics = `<section class="metrics metrics-compact home-metrics">
+    ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total, '', 'Nombre total de requêtes HTTP observées sur la période et volume de données transféré.')}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips, '', 'Nombre d’adresses IP uniques ayant effectué au moins une requête sur la période.')}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot, '', 'Requêtes classées comme robots à partir de leur User-Agent déclaré.')}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner, '', 'Requêtes visant des chemins sensibles ou présentant un comportement de scanner.')}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error, '', 'Réponses HTTP 5xx indiquant un échec traité côté serveur ou proxy.')}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency, '', 'Durée moyenne de traitement des requêtes observées sur la période.')}
+  </section>`;
+  if (showMap) return `${metrics}${mapPanel()}`;
+  const paths = panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`);
+  return `${metrics}<div class="traffic-layout"><div class="stack">${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}</div><div class="stack">${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}${paths}</div></div>`;
 }
 
 function destroyMap() {
@@ -320,7 +316,8 @@ function renderWorldMap(data) {
     color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
   } })) };
   map.on('load', () => {
-    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: true, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
+    const demoMarkers = Boolean(state.session?.demo);
+    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: !demoMarkers, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
       human_count: ['+', ['case', ['==', ['get', 'classification'], 'unknown'], 1, 0]],
       robot_count: ['+', ['case', ['==', ['get', 'classification'], 'robot'], 1, 0]],
       scanner_count: ['+', ['case', ['==', ['get', 'classification'], 'scanner'], 1, 0]],
@@ -340,7 +337,9 @@ function renderWorldMap(data) {
     } });
     map.addLayer({ id: 'traffic-points', type: 'circle', source: 'traffic', filter: ['!', ['has', 'point_count']], paint: {
       'circle-color': ['get', 'color'], 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
-      'circle-radius': ['interpolate', ['linear'], ['get', 'requests'], 1, 6, 50, 10, 250, 15, 1000, 20]
+      'circle-radius': demoMarkers
+        ? ['interpolate', ['linear'], ['get', 'requests'], 1, 3, 50, 4.5, 250, 6.5, 1000, 9]
+        : ['interpolate', ['linear'], ['get', 'requests'], 1, 6, 50, 10, 250, 15, 1000, 20]
     } });
     map.on('click', 'traffic-clusters', async (event) => {
       const feature = map.queryRenderedFeatures(event.point, { layers: ['traffic-clusters'] })[0];
@@ -363,10 +362,11 @@ function renderWorldMap(data) {
 
 function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
 function ipView(data) {
+  const watchlist = panel('IP a surveiller', 'Classement par niveau de risque puis volume', `<div class="distribution watchlist">${data.topIps.slice(0, 10).map((item) => `<div class="bar-row">${ipIdentity(item, true)}<div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.max(3, Number(item.risk))}%"></div></div>${risk(item.risk)}</div>`).join('')}</div>`);
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
   const body = `${desktop}${mobile}<p class="geo-note">Géolocalisation IP approximative. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>`;
-  return panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body);
+  return `<div class="ip-view-layout">${watchlist}${panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body)}</div>`;
 }
 
 async function systemView() {
@@ -397,7 +397,10 @@ async function load() {
       }
       const [dashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
-      if (scenarios) state.scenarios = scenarios;
+      if (scenarios) {
+        state.scenarios = scenarios;
+        document.querySelector('#history-content').innerHTML = scenarioHistory(scenarios);
+      }
       if (state.view === 'overview') {
         view.innerHTML = overview(state.dashboard, true, state.scenarios);
         document.querySelector('#map-filter-slot')?.append(filterBar);
@@ -541,6 +544,7 @@ async function exploreScenario(id) {
   document.querySelector('#view-title').textContent = titles[state.view][0];
   document.querySelector('#view-eyebrow').textContent = scenario.question || titles[state.view][1];
   syncClassificationControls();
+  document.querySelector('#history-dialog').close();
   await load();
   await openIp(scenario.leadIp);
 }
@@ -562,6 +566,15 @@ document.querySelector('#classification-all').addEventListener('click', () => {
 let searchTimer; document.querySelector('#search').addEventListener('input', (event) => { state.search = event.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (state.view !== 'events') setView('events'); else load(); }, 350); });
 document.querySelector('#refresh').addEventListener('click', () => { state.session = null; load(); });
 document.querySelector('#dialog-close').addEventListener('click', () => document.querySelector('#ip-dialog').close());
+document.querySelector('#ai-history').addEventListener('click', async () => {
+  if (!state.scenarios && state.session?.demo) {
+    state.scenarios = await api('/api/demo/scenarios');
+    document.querySelector('#history-content').innerHTML = scenarioHistory(state.scenarios);
+    activateIcons();
+  }
+  document.querySelector('#history-dialog').showModal();
+});
+document.querySelector('#history-close').addEventListener('click', () => document.querySelector('#history-dialog').close());
 document.addEventListener('click', (event) => {
   const scenarioButton = event.target.closest('[data-demo-scenario]');
   if (scenarioButton) { exploreScenario(scenarioButton.dataset.demoScenario); return; }

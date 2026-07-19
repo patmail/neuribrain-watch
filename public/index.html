@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260719-4">
+  <link rel="stylesheet" href="styles.css?v=20260719-5">
 </head>
 <body>
   <div class="app-shell">
@@ -55,7 +55,10 @@
           <span class="ai-prompt-icon"><i data-lucide="sparkles"></i></span>
           <div class="ai-prompt-copy"><strong>Interrogez vos données avec GPT-5.6</strong><span>Posez une question sur le trafic affiché dans votre dashboard.</span></div>
           <label class="ai-prompt-input"><span class="sr-only">Question pour GPT-5.6</span><input type="text" readonly placeholder="Ex. Je vois un pic de requêtes cette nuit, explique-le-moi…"></label>
-          <button class="ai-prompt-button" type="button" disabled><i data-lucide="arrow-up"></i><span>Bientôt disponible</span></button>
+          <div class="ai-prompt-actions">
+            <button class="ai-history-button" id="ai-history" type="button"><i data-lucide="history"></i><span>Historique</span></button>
+            <button class="ai-prompt-button" type="button" disabled title="Dialogue GPT bientôt disponible"><i data-lucide="arrow-up"></i><span>Envoyer</span></button>
+          </div>
         </section>
 
         <div id="filters-home"><section class="filters" id="dashboard-filters" aria-label="Filtres">
@@ -85,8 +88,13 @@
     <div id="dialog-content"></div>
   </dialog>
 
+  <dialog class="history-dialog" id="history-dialog">
+    <header><div><p class="eyebrow">Assistant GPT-5.6</p><h2>Historique des analyses</h2></div><button class="icon-button" id="history-close" type="button" aria-label="Fermer l'historique" title="Fermer"><i data-lucide="x"></i></button></header>
+    <div class="history-content" id="history-content"><div class="loading">Chargement…</div></div>
+  </dialog>
+
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-1"></script>
-  <script type="module" src="app.js?v=20260719-4"></script>
+  <script type="module" src="app.js?v=20260719-5"></script>
 </body>
 </html>

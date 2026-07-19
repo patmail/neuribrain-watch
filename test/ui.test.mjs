@@ -28,21 +28,22 @@ test('le graphique expose cinq series, des axes et des infobulles accessibles', 
   assert.match(app, /requêtes \/ intervalle/);
 });
 
-test('la carte utilise le rendu vectoriel local et le regroupement des points', () => {
+test('la carte utilise le rendu vectoriel local et des marqueurs detailles en demonstration', () => {
   assert.match(html, /maplibre-gl\.css/);
   assert.match(app, /clusterRadius/);
   assert.match(app, /Natural Earth · rendu local/);
   assert.doesNotMatch(html, /leaflet\.css/);
   assert.match(app, /clusterProperties/);
   assert.match(app, /singleColor/);
+  assert.match(app, /cluster: !demoMarkers/);
 });
 
 test('la demonstration expose des scenarios guidés avec analyse préchargée', () => {
-  assert.match(app, /Scénarios guidés/);
   assert.match(app, /data-demo-scenario/);
   assert.match(app, /exploreScenario/);
   assert.match(app, /api\/demo\/scenarios/);
-  assert.match(app, /<details class="panel scenario-panel">/);
+  assert.match(html, /id="ai-history"/);
+  assert.match(html, /id="history-dialog"/);
 });
 
 test('les filtres rejoignent la carte sur la vue ensemble', () => {
@@ -55,4 +56,16 @@ test('le futur assistant GPT dispose de son emplacement sans interaction active'
   assert.match(html, /ai-prompt-preview/);
   assert.match(html, /Interrogez vos données avec GPT-5\.6/);
   assert.match(html, /ai-prompt-button" type="button" disabled/);
+});
+
+test('l accueil se limite aux indicateurs puis a la carte', () => {
+  assert.match(app, /if \(showMap\) return `\$\{metrics\}\$\{mapPanel\(\)\}`/);
+  assert.match(app, /traffic-layout/);
+  assert.match(app, /ip-view-layout/);
+});
+
+test('chaque indicateur expose une explication au survol et au clavier', () => {
+  assert.match(app, /class="metric-help/);
+  assert.match(app, /data-tooltip/);
+  assert.match(app, /tabindex="0"/);
 });
