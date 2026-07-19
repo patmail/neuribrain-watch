@@ -7,7 +7,7 @@ Type=simple
 User=neuribrain-watch-demo
 Group=neuribrain-watch-demo
 WorkingDirectory=/opt/neuribrain/apps/watch-demo
-ExecStart=/usr/bin/node server.mjs
+ExecStart=/usr/local/bin/node server.mjs
 Environment=NODE_ENV=production
 Environment=OBSERVATORY_AUTH_MODE=demo
 Environment=OBSERVATORY_DEMO_MODE=true
