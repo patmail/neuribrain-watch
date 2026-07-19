@@ -112,7 +112,8 @@ du niveau de confiance et de recommandations raisonnables.
 4. **Faits avant hypothèses :** chaque réponse distingue les mesures, les interprétations et les
    limites.
 5. **Contexte visible :** l'utilisateur sait quelle période, quel site et quels filtres sont
-   utilisés.
+   utilisés ; les raccourcis temporels restent complétés par une durée libre en heures, jours ou
+   mois, sans calendrier complexe imposé.
 6. **Coût borné :** toute fonctionnalité GPT possède un budget, un timeout, un quota et un cache.
 7. **Démo isolée :** aucune donnée de production ne peut atteindre l'environnement public.
 
