@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase, queryDashboard, queryEventInvestigation, queryEvents, queryIp,
-  queryIpInvestigation, queryIpSnapshot, queryMapPoints } from '../src/database.mjs';
+  normalizeRange, queryIpInvestigation, queryIpSnapshot, queryMapPoints, rangeDuration } from '../src/database.mjs';
 import { normalizeEvent } from '../src/classify.mjs';
 
 test('stockage et requetes du dashboard', (context) => {
@@ -39,8 +39,21 @@ test('la granularite des graphiques reste bornee selon la periode', (context) =>
   database.insertEvent(normalizeEvent({ time: new Date().toISOString(), host: 'neuribrain.com', ip: '192.0.2.9', path: '/', status: 200, userAgent: 'Mozilla/5.0' }));
   const base = { host: '', classifications: [] };
   assert.equal(queryDashboard(database.raw, { ...base, range: '1h' }).bucketMs, 300_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '12h' }).bucketMs, 3_600_000);
   assert.equal(queryDashboard(database.raw, { ...base, range: '7d' }).bucketMs, 21_600_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '14d' }).bucketMs, 86_400_000);
   assert.equal(queryDashboard(database.raw, { ...base, range: '365d' }).bucketMs, 604_800_000);
+});
+
+test('les periodes personnalisees sont normalisees et bornees', () => {
+  assert.equal(normalizeRange('18h'), '18h');
+  assert.equal(normalizeRange('45d'), '45d');
+  assert.equal(normalizeRange('6mo'), '6mo');
+  assert.equal(rangeDuration('3mo'), 7_776_000_000);
+  assert.equal(normalizeRange('0d'), null);
+  assert.equal(normalizeRange('366d'), null);
+  assert.equal(normalizeRange('13mo'), null);
+  assert.equal(normalizeRange('8761h'), null);
 });
 
 test('les entrees externes restent des donnees et ne deviennent jamais du SQL', (context) => {

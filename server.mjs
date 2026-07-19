@@ -5,7 +5,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import { config, assertProductionConfig } from './src/config.mjs';
 import { openDatabase, queryDashboard, queryEventInvestigation, queryEvents, queryIp,
-  queryIpInvestigation, queryIpSnapshot, queryMapPoints } from './src/database.mjs';
+  normalizeRange, queryIpInvestigation, queryIpSnapshot, queryMapPoints } from './src/database.mjs';
 import { createCollector } from './src/collector.mjs';
 import { createAuthenticator } from './src/auth.mjs';
 import { getSystemStatus } from './src/system.mjs';
@@ -71,7 +71,7 @@ function json(response, status, body) {
 }
 
 function filters(url) {
-  const range = ['1h', '6h', '24h', '7d', '30d', '90d', '365d'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '24h';
+  const range = normalizeRange(url.searchParams.get('range')) || '24h';
   const allowed = new Set(['human', 'unknown', 'robot', 'scanner', 'automation', 'error']);
   const classifications = [...new Set(url.searchParams.getAll('classification')
     .flatMap((value) => value.split(','))

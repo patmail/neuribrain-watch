@@ -51,6 +51,9 @@ test('la demonstration expose des scenarios guidés avec analyse préchargée', 
 test('la carte utilise une periode visuelle et sa legende comme filtre', () => {
   assert.match(html, /id="dashboard-filters"/);
   assert.match(app, /data-map-range/);
+  assert.match(app, /data-map-custom-range/);
+  assert.match(html, /id="period-dialog"/);
+  assert.match(server, /normalizeRange\(url\.searchParams\.get\('range'\)\)/);
   assert.match(app, /data-map-classification/);
   assert.match(app, /filterHome\.hidden = state\.view === 'overview'/);
   assert.doesNotMatch(app, /map-filter-slot[\s\S]{0,200}append\(filterBar\)/);
@@ -60,7 +63,9 @@ test('la veille GPT rassure et conserve la question en direct', () => {
   assert.match(html, /ai-prompt-preview/);
   assert.match(html, /GPT-5\.6 veille sur votre système/);
   assert.match(html, /Question en direct/);
-  assert.match(html, /Rapports programmés/);
+  assert.match(html, /Planification des rapports/);
+  assert.match(html, /id="ai-history"[^>]*>[\s\S]*?<span>Rapports<\/span>/);
+  assert.match(html, /id="ai-reports"[^>]*>[\s\S]*?<span>Planifier<\/span>/);
   assert.match(html, /ai-send-button" type="button" disabled/);
 });
 
@@ -75,7 +80,8 @@ test('les rapports dangereux restent visibles jusqu a leur acquittement', () => 
 
 test('le compteur de carte ouvre le classement des pays', () => {
   assert.match(app, /updateCountryRanking/);
-  assert.match(app, /flagEmoji/);
+  assert.match(app, /countryFlag/);
+  assert.match(app, /vendor\/flags/);
   assert.match(html, /id="country-dialog"/);
   assert.match(html, /Pays les plus actifs/);
 });

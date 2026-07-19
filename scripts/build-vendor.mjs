@@ -24,3 +24,8 @@ await build({
 const mapBundle = path.join(vendor, 'map.js');
 fs.writeFileSync(mapBundle, fs.readFileSync(mapBundle, 'utf8').replace(/[ \t]+$/gm, ''));
 fs.copyFileSync(path.join(root, 'node_modules', 'maplibre-gl', 'dist', 'maplibre-gl.css'), path.join(vendor, 'maplibre-gl.css'));
+fs.cpSync(path.join(root, 'node_modules', 'flag-icons', 'flags', '4x3'), path.join(vendor, 'flags'), {
+  recursive: true,
+  filter: (source) => fs.statSync(source).isDirectory() || source.endsWith('.svg')
+});
+fs.copyFileSync(path.join(root, 'node_modules', 'flag-icons', 'LICENSE'), path.join(vendor, 'flags', 'LICENSE'));

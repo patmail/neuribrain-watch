@@ -171,9 +171,35 @@ export function openDatabase(databasePath) {
   };
 }
 
+export function normalizeRange(range) {
+  const value = String(range || '').trim().toLowerCase();
+  const fixed = new Set(['1h', '6h', '24h', '7d', '30d', '90d', '365d']);
+  if (fixed.has(value)) return value;
+  const match = value.match(/^([1-9]\d{0,3})(h|d|mo)$/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const duration = amount * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
+  return duration >= 3600e3 && duration <= 31536000000 ? `${amount}${match[2]}` : null;
+}
+
+export function rangeDuration(range) {
+  const value = normalizeRange(range) || '24h';
+  const match = value.match(/^(\d+)(h|d|mo)$/);
+  return Number(match[1]) * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
+}
+
 export function rangeStart(range, now = Date.now()) {
-  const durations = { '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3, '30d': 2592000e3, '90d': 7776000e3, '365d': 31536000000 };
-  return now - (durations[range] || durations['24h']);
+  return now - rangeDuration(range);
+}
+
+function timelineBucket(range) {
+  const duration = rangeDuration(range);
+  if (duration <= 3600e3) return 300_000;
+  if (duration <= 21600e3) return 1_800_000;
+  if (duration <= 86400e3) return 3_600_000;
+  if (duration <= 604800e3) return 21_600_000;
+  if (duration <= 7776000e3) return 86_400_000;
+  return 604_800_000;
 }
 
 function addClassificationFilter(filters, where, params) {
@@ -188,10 +214,7 @@ function addClassificationFilter(filters, where, params) {
 
 export function queryDashboard(db, filters) {
   const start = rangeStart(filters.range);
-  const bucketMs = {
-    '1h': 300_000, '6h': 1_800_000, '24h': 3_600_000, '7d': 21_600_000,
-    '30d': 86_400_000, '90d': 86_400_000, '365d': 604_800_000
-  }[filters.range] || 3_600_000;
+  const bucketMs = timelineBucket(filters.range);
   const where = ['occurred_at >= ?'];
   const params = [start];
   if (filters.host) { where.push('host = ?'); params.push(filters.host); }
@@ -313,7 +336,7 @@ export function queryIpInvestigation(db, ip, range, now = Date.now()) {
     MIN(occurred_at) first_seen, MAX(occurred_at) last_seen
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY ${column}
     ORDER BY requests DESC LIMIT ?`).all(...args, limit);
-  const bucketMs = ['30d', '90d', '365d'].includes(range) ? 86_400_000 : 3_600_000;
+  const bucketMs = rangeDuration(range) >= 2592000e3 ? 86_400_000 : 3_600_000;
   const timeline = db.prepare(`SELECT CAST(occurred_at / ? AS INTEGER) * ? bucket, COUNT(*) requests,
     SUM(classification = 'scanner') suspicious, SUM(status >= 400) http_errors
     FROM events WHERE ip = ? AND occurred_at >= ? GROUP BY bucket ORDER BY bucket`)

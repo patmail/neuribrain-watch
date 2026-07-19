@@ -14,6 +14,8 @@ const bytes = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFract
 const countries = new Intl.DisplayNames(['fr'], { type: 'region' });
 const deviceLabels = { desktop: 'PC', mobile: 'Mobile', tablet: 'Tablette', technical: 'Client technique', unknown: 'Inconnu' };
 const appBase = new URL('.', document.baseURI).pathname.replace(/\/$/, '');
+const presetRanges = new Set(['1h', '6h', '24h', '7d', '30d', '90d', '365d']);
+let customPeriodUnit = 'd';
 
 function esc(value) { return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]); }
 function fmtDate(value, options = {}) {
@@ -22,6 +24,33 @@ function fmtDate(value, options = {}) {
   return new Intl.DateTimeFormat('fr-FR', { ...defaults, ...formatOptions }).format(new Date(Number(value)));
 }
 function fmtBytes(value) { const units = ['o', 'Ko', 'Mo', 'Go', 'To']; let v = Number(value) || 0; let i = 0; while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; } return `${bytes.format(v)} ${units[i]}`; }
+function rangeParts(value) {
+  const match = String(value || '').match(/^(\d+)(h|d|mo)$/);
+  return match ? { amount: Number(match[1]), unit: match[2] } : { amount: 24, unit: 'h' };
+}
+function rangeDurationMs(value) {
+  const { amount, unit } = rangeParts(value);
+  return amount * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[unit]);
+}
+function rangeLabel(value) {
+  const { amount, unit } = rangeParts(value);
+  const labelsByUnit = { h: ['heure', 'heures'], d: ['jour', 'jours'], mo: ['mois', 'mois'] };
+  return `${number.format(amount)} ${labelsByUnit[unit][amount > 1 ? 1 : 0]}`;
+}
+function syncRangeControl() {
+  const select = document.querySelector('#range');
+  const custom = document.querySelector('#range-custom-option');
+  if (!select || !custom) return;
+  if (presetRanges.has(state.range)) {
+    custom.hidden = true;
+    custom.value = '';
+  } else {
+    custom.hidden = false;
+    custom.value = state.range;
+    custom.textContent = `Personnalisée · ${rangeLabel(state.range)}`;
+  }
+  select.value = state.range;
+}
 function formatBucket(value) {
   const minutes = Number(value) / 60000;
   if (minutes < 60) return `de ${number.format(minutes)} min`;
@@ -152,9 +181,10 @@ function chart(rows) {
   const y = (value) => top + (yMax - Number(value || 0)) * (height - top - bottom) / yMax;
   const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, index) => index * step);
   const xIndexes = [...new Set(Array.from({ length: Math.min(6, rows.length) }, (_, index) => Math.round(index * (rows.length - 1) / Math.max(1, Math.min(6, rows.length) - 1))))];
-  const xLabel = (value) => new Intl.DateTimeFormat('fr-FR', state.range === '1h' || state.range === '6h'
+  const duration = rangeDurationMs(state.range);
+  const xLabel = (value) => new Intl.DateTimeFormat('fr-FR', duration <= 21600e3
     ? { hour: '2-digit', minute: '2-digit' }
-    : state.range === '24h' || state.range === '7d'
+    : duration <= 604800e3
       ? { weekday: 'short', hour: '2-digit' }
       : { day: '2-digit', month: 'short' }).format(new Date(Number(value)));
   const yGrid = yTicks.map((value) => `<g><line class="chart-grid" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"/><text class="chart-axis-label" x="${left - 9}" y="${y(value) + 4}" text-anchor="end">${number.format(value)}</text></g>`).join('');
@@ -327,7 +357,8 @@ function panel(title, subtitle, content, side = '') { return `<section class="pa
 
 function mapPeriodControls() {
   const ranges = [['1h', '1 h'], ['6h', '6 h'], ['24h', '24 h'], ['7d', '7 j'], ['30d', '30 j'], ['90d', '90 j'], ['365d', '1 an']];
-  return `<div class="map-period" aria-label="Période de la carte"><span><i data-lucide="calendar-range"></i>Période</span><div>${ranges.map(([value, label]) => `<button type="button" data-map-range="${value}" class="${state.range === value ? 'active' : ''}" aria-pressed="${state.range === value}">${label}</button>`).join('')}</div></div>`;
+  const custom = !presetRanges.has(state.range);
+  return `<div class="map-period" aria-label="Période de la carte"><span><i data-lucide="calendar-range"></i>Période</span><div>${ranges.map(([value, label]) => `<button type="button" data-map-range="${value}" class="${state.range === value ? 'active' : ''}" aria-pressed="${state.range === value}">${label}</button>`).join('')}<button type="button" class="map-period-custom ${custom ? 'active' : ''}" data-map-custom-range aria-pressed="${custom}"><i data-lucide="sliders-horizontal"></i>${custom ? rangeLabel(state.range) : 'Personnaliser'}</button></div></div>`;
 }
 
 function mapLegend() {
@@ -339,9 +370,11 @@ function mapPanel() {
   return `<section class="panel map-panel">${mapPeriodControls()}<div class="map-stage"><button class="map-count map-count-overlay" id="map-count" type="button" aria-haspopup="dialog"><span>0 origine</span><i data-lucide="chevron-right"></i></button><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div>${mapLegend()}</div></section>`;
 }
 
-function flagEmoji(code) {
-  const value = String(code || '').toUpperCase();
-  return /^[A-Z]{2}$/.test(value) ? [...value].map((letter) => String.fromCodePoint(127397 + letter.charCodeAt(0))).join('') : '🌐';
+function countryFlag(code, name) {
+  const value = String(code || '').toLowerCase();
+  return /^[a-z]{2}$/.test(value)
+    ? `<img src="${appBase}/vendor/flags/${value}.svg" alt="Drapeau : ${esc(name)}" loading="lazy">`
+    : '<i data-lucide="globe-2" aria-hidden="true"></i>';
 }
 
 function updateCountryRanking(mapData) {
@@ -357,7 +390,8 @@ function updateCountryRanking(mapData) {
   const target = document.querySelector('#country-ranking');
   if (!target) return;
   const max = Math.max(1, ...state.countryRanking.map((item) => item.requests));
-  target.innerHTML = state.countryRanking.slice(0, 10).map((item, index) => `<article class="country-row"><span class="country-rank">${index + 1}</span><span class="country-flag" aria-hidden="true">${flagEmoji(item.code)}</span><span><strong>${esc(item.name)}</strong><small>${number.format(item.origins)} origine${item.origins > 1 ? 's' : ''}</small></span><div class="country-track"><span style="width:${Math.max(4, item.requests / max * 100)}%"></span></div><b>${number.format(item.requests)}</b></article>`).join('') || '<div class="empty compact">Aucun pays disponible.</div>';
+  target.innerHTML = state.countryRanking.slice(0, 10).map((item, index) => `<article class="country-row"><span class="country-rank">${index + 1}</span><span class="country-flag">${countryFlag(item.code, item.name)}</span><span><strong>${esc(item.name)}</strong><small>${number.format(item.origins)} origine${item.origins > 1 ? 's' : ''}</small></span><div class="country-track"><span style="width:${Math.max(4, item.requests / max * 100)}%"></span></div><b>${number.format(item.requests)}</b></article>`).join('') || '<div class="empty compact">Aucun pays disponible.</div>';
+  activateIcons();
 }
 
 function scenarioHistory(catalog) {
@@ -773,13 +807,31 @@ function syncClassificationControls() {
   document.querySelector('#classification-all').disabled = robotOnly;
 }
 
+function refreshPeriodEditor() {
+  const input = document.querySelector('#period-value');
+  const limits = { h: 8760, d: 365, mo: 12 };
+  input.max = String(limits[customPeriodUnit]);
+  const amount = Math.min(limits[customPeriodUnit], Math.max(1, Number(input.value) || 1));
+  document.querySelectorAll('[data-period-unit]').forEach((button) => button.classList.toggle('active', button.dataset.periodUnit === customPeriodUnit));
+  document.querySelector('#period-preview').textContent = `Fenêtre observée : ${rangeLabel(`${amount}${customPeriodUnit}`)}, jusqu'à maintenant`;
+}
+
+function openCustomPeriodDialog() {
+  const parts = rangeParts(state.range);
+  customPeriodUnit = parts.unit;
+  document.querySelector('#period-value').value = String(parts.amount);
+  refreshPeriodEditor();
+  document.querySelector('#period-dialog').showModal();
+  activateIcons();
+}
+
 async function exploreScenario(id) {
   const scenario = state.scenarios?.scenarios?.find((item) => item.id === id);
   if (!scenario) return;
   state.range = scenario.range;
   state.host = scenario.host || '';
   state.classifications = Array.isArray(scenario.classifications) && scenario.classifications.length ? scenario.classifications : [...allClassifications];
-  document.querySelector('#range').value = state.range;
+  syncRangeControl();
   document.querySelector('#host').value = state.host;
   state.view = 'traffic';
   history.replaceState(null, '', '#traffic');
@@ -793,7 +845,7 @@ async function exploreScenario(id) {
 }
 
 document.querySelectorAll('.nav a').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); setView(link.dataset.view); }));
-document.querySelector('#range').addEventListener('change', (event) => { state.range = event.target.value; load(); });
+document.querySelector('#range').addEventListener('change', (event) => { if (!event.target.value) return; state.range = event.target.value; syncRangeControl(); load(); });
 document.querySelector('#host').addEventListener('change', (event) => { state.host = event.target.value; load(); });
 document.querySelectorAll('input[name="classification"]').forEach((input) => input.addEventListener('change', () => {
   const selected = [...document.querySelectorAll('input[name="classification"]:checked')].map((item) => item.value);
@@ -823,6 +875,23 @@ document.querySelector('#ai-reports').addEventListener('click', async () => {
 });
 document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
 document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
+document.querySelector('#period-close').addEventListener('click', () => document.querySelector('#period-dialog').close());
+document.querySelector('#period-cancel').addEventListener('click', () => document.querySelector('#period-dialog').close());
+document.querySelector('#period-value').addEventListener('input', refreshPeriodEditor);
+document.querySelectorAll('[data-period-unit]').forEach((button) => button.addEventListener('click', () => {
+  customPeriodUnit = button.dataset.periodUnit;
+  refreshPeriodEditor();
+}));
+document.querySelector('#period-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const limits = { h: 8760, d: 365, mo: 12 };
+  const input = document.querySelector('#period-value');
+  const amount = Math.min(limits[customPeriodUnit], Math.max(1, Math.round(Number(input.value) || 1)));
+  state.range = `${amount}${customPeriodUnit}`;
+  syncRangeControl();
+  document.querySelector('#period-dialog').close();
+  load();
+});
 document.addEventListener('click', (event) => {
   if (event.target.closest('#map-count')) {
     document.querySelector('#country-dialog').showModal();
@@ -831,8 +900,12 @@ document.addEventListener('click', (event) => {
   const mapRange = event.target.closest('[data-map-range]');
   if (mapRange) {
     state.range = mapRange.dataset.mapRange;
-    document.querySelector('#range').value = state.range;
+    syncRangeControl();
     load();
+    return;
+  }
+  if (event.target.closest('[data-map-custom-range]')) {
+    openCustomPeriodDialog();
     return;
   }
   const mapClassification = event.target.closest('[data-map-classification]');

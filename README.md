@@ -8,8 +8,8 @@ donner au modèle un accès direct aux journaux, à SQLite ou au serveur.
 
 - Source restaurée le 19 juillet 2026 depuis la dernière sauvegarde VPS locale vérifiée.
 - Données de production, journaux, bases SQLite, secrets et configuration d'identité exclus.
-- Version de référence : `0.10.0`.
-- Build reproductible et 53 tests automatisés réussis.
+- Version de référence : `0.11.0`.
+- Build reproductible et 54 tests automatisés réussis.
 - Projet privé en cours de préparation pour l'OpenAI Build Week 2026.
 
 Le produit déployé reste protégé par Cloudflare Access et par une validation JWT applicative.
@@ -25,7 +25,8 @@ tâche programmée.
 - classification prudente des humains possibles, robots, scanners et automatisations ;
 - enrichissement géographique local ;
 - vues synthèse, trafic, IP, robots, événements, carte et état système ;
-- périodes et filtres intégrés à la carte, classement des pays et démo géographiquement dispersée ;
+- périodes rapides ou personnalisées et filtres intégrés à la carte, classement des pays avec
+  drapeaux SVG locaux et démo géographiquement dispersée ;
 - accueil volontairement épuré : assistant GPT, six indicateurs expliqués et carte mondiale ;
 - veille GPT-5.6 proactive, historique en liste et acquittement des rapports prioritaires de démonstration ;
 - tags et suppression ciblée d'une IP ;

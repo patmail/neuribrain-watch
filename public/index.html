@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260719-11">
+  <link rel="stylesheet" href="styles.css?v=20260719-12">
 </head>
 <body>
   <div class="app-shell">
@@ -55,13 +55,13 @@
           <div class="ai-prompt-copy"><strong id="ai-watch-title">GPT-5.6 veille sur votre système</strong><span id="ai-watch-detail">La dernière vérification ne signale aucune anomalie prioritaire.</span></div>
           <label class="ai-prompt-input"><span class="sr-only">Question en direct pour GPT-5.6</span><input type="text" readonly placeholder="Question en direct : explique-moi le pic de cette nuit…"><button class="ai-send-button" type="button" disabled title="Dialogue GPT bientôt disponible" aria-label="Envoyer la question"><i data-lucide="arrow-up"></i></button></label>
           <div class="ai-prompt-actions">
-            <button class="ai-history-button" id="ai-history" type="button"><i data-lucide="history"></i><span>Historique</span></button>
-            <button class="ai-report-button" id="ai-reports" type="button"><i data-lucide="calendar-clock"></i><span>Rapports</span></button>
+            <button class="ai-history-button" id="ai-history" type="button"><i data-lucide="file-text"></i><span>Rapports</span></button>
+            <button class="ai-report-button" id="ai-reports" type="button"><i data-lucide="calendar-clock"></i><span>Planifier</span></button>
           </div>
         </section>
 
         <div id="filters-home"><section class="filters" id="dashboard-filters" aria-label="Filtres">
-          <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option><option value="365d">1 an</option></select></label>
+          <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option><option value="365d">1 an</option><option id="range-custom-option" value="" hidden>Personnalisée</option></select></label>
           <label><span>Site</span><select id="host"><option value="">Tous les sites</option><option value="neuribrain.com">neuribrain.com</option><option value="truemoment.fr">truemoment.fr</option></select></label>
           <fieldset class="nature-filter">
             <legend>Nature</legend>
@@ -88,12 +88,12 @@
   </dialog>
 
   <dialog class="history-dialog" id="history-dialog">
-    <header><div><p class="eyebrow">Assistant GPT-5.6</p><h2>Historique des analyses</h2></div><button class="icon-button" id="history-close" type="button" aria-label="Fermer l'historique" title="Fermer"><i data-lucide="x"></i></button></header>
+    <header><div><p class="eyebrow">Assistant GPT-5.6</p><h2>Rapports d'analyse</h2></div><button class="icon-button" id="history-close" type="button" aria-label="Fermer la liste des rapports" title="Fermer"><i data-lucide="x"></i></button></header>
     <div class="history-content" id="history-content"><div class="loading">Chargement…</div></div>
   </dialog>
 
   <dialog class="report-dialog" id="report-dialog">
-    <header><div><p class="eyebrow">Veille GPT-5.6</p><h2>Rapports programmés</h2></div><button class="icon-button" id="report-close" type="button" aria-label="Fermer les rapports" title="Fermer"><i data-lucide="x"></i></button></header>
+    <header><div><p class="eyebrow">Veille GPT-5.6</p><h2>Planification des rapports</h2></div><button class="icon-button" id="report-close" type="button" aria-label="Fermer la planification" title="Fermer"><i data-lucide="x"></i></button></header>
     <div class="report-content">
       <div class="scheduled-report-alerts" id="scheduled-report-alerts"></div>
       <div class="report-status tone-good"><i data-lucide="shield-check"></i><div><strong>Veille quotidienne active</strong><span>Chaque matin, GPT-5.6 examine les dernières 24 heures et prépare un rapport synthétique.</span></div><small>07:30</small></div>
@@ -111,8 +111,18 @@
     <div class="country-ranking" id="country-ranking"></div>
   </dialog>
 
+  <dialog class="period-dialog" id="period-dialog">
+    <header><div><p class="eyebrow">Fenêtre d'observation</p><h2>Période personnalisée</h2></div><button class="icon-button" id="period-close" type="button" aria-label="Fermer la période personnalisée" title="Fermer"><i data-lucide="x"></i></button></header>
+    <form class="period-form" id="period-form">
+      <label><span>Durée à observer</span><input id="period-value" type="number" min="1" max="365" value="14" inputmode="numeric"></label>
+      <fieldset><legend>Unité</legend><div class="period-units"><button type="button" data-period-unit="h">Heures</button><button type="button" class="active" data-period-unit="d">Jours</button><button type="button" data-period-unit="mo">Mois</button></div></fieldset>
+      <div class="period-preview"><i data-lucide="clock-3"></i><span id="period-preview">Les 14 derniers jours, jusqu'à maintenant</span></div>
+      <footer><button class="command-button" id="period-cancel" type="button">Annuler</button><button class="command-button primary" type="submit"><i data-lucide="check"></i>Appliquer</button></footer>
+    </form>
+  </dialog>
+
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-2"></script>
-  <script type="module" src="app.js?v=20260719-11"></script>
+  <script type="module" src="app.js?v=20260719-12"></script>
 </body>
 </html>
