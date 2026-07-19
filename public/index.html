@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Neuribrain Watch</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css?v=20260715-8">
+  <link rel="stylesheet" href="/styles.css?v=20260715-10">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="Neuribrain Watch, accueil">
+        <span class="brand-mark">N</span>
+        <span><strong>Neuribrain</strong><small>Watch</small></span>
+      </a>
+      <nav class="nav" aria-label="Navigation principale">
+        <a class="active" href="#overview" data-view="overview"><i data-lucide="layout-dashboard"></i><span data-mobile="Synthese">Vue d'ensemble</span></a>
+        <a href="#traffic" data-view="traffic"><i data-lucide="activity"></i><span data-mobile="Trafic">Trafic</span></a>
+        <a href="#ips" data-view="ips"><i data-lucide="network"></i><span data-mobile="IP">Adresses IP</span></a>
+        <a href="#robots" data-view="robots"><i data-lucide="bot"></i><span data-mobile="Robots">Robots</span></a>
+        <a href="#events" data-view="events"><i data-lucide="list-filter"></i><span data-mobile="Journal">Evenements</span></a>
+        <a href="#system" data-view="system"><i data-lucide="server"></i><span data-mobile="Systeme">Systeme</span></a>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="live-dot"></span>
+        <span><strong id="side-status">Synchronisation</strong><small id="side-updated">Connexion...</small></span>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow" id="view-eyebrow">Supervision privee</p>
+          <h1 id="view-title">Vue d'ensemble</h1>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button" id="refresh" type="button" title="Actualiser" aria-label="Actualiser"><i data-lucide="refresh-cw"></i></button>
+          <button class="identity" type="button" title="Session Cloudflare Access">
+            <span class="avatar">P</span><span><strong id="identity-name">Pat</strong><small>Acces prive</small></span>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="sync-banner" id="sync-banner" aria-live="polite">
+          <span class="sync-icon"><i data-lucide="radio"></i></span>
+          <div><strong id="sync-title">Connexion aux journaux</strong><span id="sync-detail">Verification de la collecte en cours</span></div>
+          <span class="sync-time" id="sync-time">--:--</span>
+        </section>
+
+        <section class="filters" aria-label="Filtres">
+          <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option></select></label>
+          <label><span>Site</span><select id="host"><option value="">Tous les sites</option><option value="neuribrain.com">neuribrain.com</option><option value="truemoment.fr">truemoment.fr</option></select></label>
+          <fieldset class="nature-filter">
+            <legend>Nature</legend>
+            <div class="nature-options">
+              <label class="human"><input type="checkbox" name="classification" value="unknown"><span>Humain</span></label>
+              <label class="robot"><input type="checkbox" name="classification" value="robot"><span>Robot</span></label>
+              <label class="scanner"><input type="checkbox" name="classification" value="scanner"><span>Suspect</span></label>
+              <label class="automation"><input type="checkbox" name="classification" value="automation"><span>Automatisation</span></label>
+              <label class="error"><input type="checkbox" name="classification" value="error"><span>Erreur</span></label>
+            </div>
+          </fieldset>
+          <label class="search-field"><span>Recherche</span><span class="input-wrap"><i data-lucide="search"></i><input id="search" type="search" placeholder="Nom, IP, chemin ou robot" autocomplete="off"></span></label>
+        </section>
+
+        <div id="view" aria-live="polite"></div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="ip-dialog">
+    <header><div><p class="eyebrow">Fiche d'activite</p><h2 id="dialog-title">Adresse IP</h2></div><button class="icon-button" id="dialog-close" type="button" aria-label="Fermer" title="Fermer"><i data-lucide="x"></i></button></header>
+    <div id="dialog-content"></div>
+  </dialog>
+
+  <script src="/vendor/lucide.js"></script>
+  <script src="/vendor/map.js?v=20260715-8"></script>
+  <script type="module" src="/app.js?v=20260715-10"></script>
+</body>
+</html>

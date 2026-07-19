@@ -1,0 +1,31 @@
+{
+  "name": "neuribrain-watch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:vendor",
+    "build:vendor": "node scripts/build-vendor.mjs",
+    "postinstall": "npm run build:vendor",
+    "start": "node server.mjs",
+    "dev": "cross-env OBSERVATORY_AUTH_MODE=disabled OBSERVATORY_SEED_DEMO=true node --watch server.mjs",
+    "test": "node --test",
+    "seed": "node scripts/seed-demo.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.1.2",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.24.0",
+    "maxmind": "^5.0.6",
+    "topojson-client": "^3.1.0",
+    "ua-parser-js": "^1.0.41",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "esbuild": "^0.25.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

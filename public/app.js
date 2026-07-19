@@ -1,0 +1,441 @@
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [], search: '', dashboard: null, session: null, map: null, analysisTarget: null };
+const titles = { overview: ["Vue d'ensemble", 'Supervision privee'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
+const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
+const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
+const view = document.querySelector('#view');
+const number = new Intl.NumberFormat('fr-FR');
+const bytes = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+const countries = new Intl.DisplayNames(['fr'], { type: 'region' });
+const deviceLabels = { desktop: 'PC', mobile: 'Mobile', tablet: 'Tablette', technical: 'Client technique', unknown: 'Inconnu' };
+
+function esc(value) { return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]); }
+function fmtDate(value, options = {}) {
+  const { short, ...formatOptions } = options;
+  const defaults = short ? {} : { dateStyle: 'short', timeStyle: 'short' };
+  return new Intl.DateTimeFormat('fr-FR', { ...defaults, ...formatOptions }).format(new Date(Number(value)));
+}
+function fmtBytes(value) { const units = ['o', 'Ko', 'Mo', 'Go', 'To']; let v = Number(value) || 0; let i = 0; while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; } return `${bytes.format(v)} ${units[i]}`; }
+function countryName(code) { try { return countries.of(code) || code || 'Pays inconnu'; } catch { return code || 'Pays inconnu'; } }
+function deviceName(client) { return deviceLabels[client?.type] || deviceLabels.unknown; }
+function deviceDetail(client) { return [client?.browser, client?.os, client?.model].filter(Boolean).join(' · '); }
+function locationName(item) {
+  const location = item.location;
+  if (!location) return countryName(item.country);
+  return [location.city, location.region, location.countryName || countryName(location.countryCode || item.country)].filter(Boolean).join(', ');
+}
+function query(extra = {}) {
+  const { classifications, classification, ...values } = extra;
+  const params = new URLSearchParams({ range: state.range, ...values });
+  if (state.host) params.set('host', state.host);
+  const selected = classifications ?? (classification ? [classification] : state.classifications);
+  for (const value of selected) params.append('classification', value);
+  return params;
+}
+async function api(path, options = {}) {
+  const headers = { accept: 'application/json', ...(options.headers || {}) };
+  if (options.method && !['GET', 'HEAD'].includes(options.method)) headers['x-csrf-token'] = state.session?.csrfToken || '';
+  const response = await fetch(path, { ...options, headers, cache: 'no-store' });
+  if (!response.ok) {
+    let detail = '';
+    try { detail = String((await response.json())?.error || '').slice(0, 160); } catch {}
+    throw new Error(detail || (response.status === 401 ? 'Session refusee' : response.status === 403 ? 'Modification refusee' : 'Donnees indisponibles'));
+  }
+  return response.json();
+}
+function activateIcons() {
+  try {
+    const kit = globalThis.lucide;
+    if (kit?.createIcons && kit?.icons) kit.createIcons({ icons: kit.icons, attrs: { 'aria-hidden': 'true' } });
+  } catch (error) {
+    console.warn('icons-unavailable', error?.message || 'unknown');
+  }
+}
+
+function metric(label, value, detail, icon, tone = '') {
+  return `<article class="metric"><div class="metric-head"><span>${esc(label)}</span><i data-lucide="${icon}" class="${tone}"></i></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
+}
+
+function chart(rows) {
+  if (!rows.length) return '<div class="empty">Aucune activite sur cette periode</div>';
+  const width = 900, height = 220, pad = 16;
+  const max = Math.max(1, ...rows.map((row) => Number(row.total)));
+  const point = (row, index, key) => `${pad + index * (width - pad * 2) / Math.max(1, rows.length - 1)},${height - pad - Number(row[key] || 0) * (height - pad * 2) / max}`;
+  const total = rows.map((row, index) => point(row, index, 'total')).join(' ');
+  const scanners = rows.map((row, index) => point(row, index, 'scanners')).join(' ');
+  const area = `${pad},${height - pad} ${total} ${width - pad},${height - pad}`;
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Evolution des requetes">
+    <line class="grid" x1="${pad}" y1="${height * .25}" x2="${width - pad}" y2="${height * .25}"/><line class="grid" x1="${pad}" y1="${height * .5}" x2="${width - pad}" y2="${height * .5}"/><line class="grid" x1="${pad}" y1="${height * .75}" x2="${width - pad}" y2="${height * .75}"/>
+    <polygon class="area" points="${area}"/><polyline class="line" points="${total}"/><polyline class="scanner-line" points="${scanners}"/>
+  </svg>`;
+}
+
+function distribution(rows) {
+  const max = Math.max(1, ...rows.map((row) => Number(row.count)));
+  return `<div class="distribution">${rows.map((row) => `<div class="bar-row"><span>${esc(labels[row.name] || row.name)}</span><div class="track"><div class="fill ${esc(row.name)}" style="width:${Math.max(2, Number(row.count) / max * 100)}%"></div></div><strong>${number.format(row.count)}</strong></div>`).join('')}</div>`;
+}
+
+function risk(value) { const score = Number(value); return `<span class="${score >= 70 ? 'risk-high' : score >= 30 ? 'risk-mid' : ''}">${score}</span>`; }
+function status(value) { return `<span class="status ${esc(value)}">${esc(labels[value] || value)}</span>`; }
+function ipIdentity(item, compact = false) {
+  const label = item.label ? `<strong class="ip-tag">${esc(item.label)}</strong>` : '';
+  const address = `<button class="ip-button" data-ip="${esc(item.ip)}">${esc(item.ip || 'inconnue')}</button>`;
+  return `<span class="ip-identity ${compact ? 'compact' : ''}">${label}${address}</span>`;
+}
+function eventRows(events, analyzable = false) {
+  const analysisHeader = analyzable ? '<th>Analyse</th>' : '';
+  const analysisButton = (event) => {
+    const cached = Boolean(event.analysis_cached);
+    const label = cached ? 'Voir' : 'Analyser';
+    const title = cached ? 'Voir l’analyse mémorisée' : 'Analyser cette requête avec Bernard';
+    return `<button class="analysis-button ${cached ? 'cached' : ''}" type="button" data-analysis-event="${esc(event.id)}" ${state.session?.analyst?.configured ? '' : 'disabled'} title="${title}"><i data-lucide="${cached ? 'file-search' : 'sparkles'}"></i><span>${label}</span></button>`;
+  };
+  const analysisCell = (event) => analyzable ? `<td>${analysisButton(event)}</td>` : '';
+  const analysisMobile = (event) => analyzable ? analysisButton(event) : '';
+  const table = `<div class="table-wrap desktop-table"><table><thead><tr><th>Heure</th><th>Nature</th><th>Identité IP</th><th>Appareil</th><th>Requete</th><th>Code</th><th class="num">Temps</th><th class="num">Risque</th>${analysisHeader}</tr></thead><tbody>${events.map((event) => `<tr><td>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td>${status(event.classification)}</td><td>${ipIdentity(event)}</td><td>${esc(deviceName(event.client))}</td><td><code>${esc(event.method)} ${esc(event.path)}</code></td><td>${esc(event.status)}</td><td class="num">${number.format(event.request_ms)} ms</td><td class="num">${risk(event.risk_score)}</td>${analysisCell(event)}</tr>`).join('')}</tbody></table></div>`;
+  const mobile = `<div class="mobile-events">${events.map((event) => `<article class="event-card"><header>${status(event.classification)}<time>${fmtDate(event.occurred_at, { short: true, hour: '2-digit', minute: '2-digit' })}</time></header><code>${esc(event.method)} ${esc(event.path)}</code><div class="event-meta">${ipIdentity(event)}<span>${esc(deviceName(event.client))}</span><span>HTTP ${esc(event.status)}</span><span>${number.format(event.request_ms)} ms</span><span>Risque ${esc(event.risk_score)}</span></div>${analysisMobile(event)}</article>`).join('')}</div>`;
+  return table + mobile;
+}
+
+function analysisList(items) {
+  return items?.length ? `<ul>${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : '<p class="analysis-muted">Aucun élément notable.</p>';
+}
+
+function renderAnalysisReport(payload, target) {
+  const report = payload.analysis;
+  const sources = report.sources?.length ? `<div class="analysis-sources"><h3>Sources réseau</h3>${report.sources.map((source) => `<a href="${esc(source.url)}" target="_blank" rel="noreferrer">${esc(source.title)}</a>`).join('')}</div>` : '';
+  const scope = target.kind === 'ip' ? `IP complète · période ${esc(target.range)}` : 'Requête précise';
+  const refresh = target.kind === 'ip'
+    ? `data-analysis-ip="${esc(target.ip)}" data-analysis-range="${esc(target.range)}" data-analysis-refresh="true"`
+    : `data-analysis-event="${esc(target.id)}" data-analysis-refresh="true"`;
+  const stale = payload.stale ? '<div class="analysis-stale"><strong>Données plus récentes disponibles</strong><span>Ce rapport reste consultable, mais de nouvelles requêtes sont arrivées sur la période. Actualise-le pour les intégrer.</span></div>' : '';
+  return `<div class="analysis-report">
+    <div class="analysis-scope">${scope}</div>${stale}
+    <div class="analysis-verdict"><div><span class="analysis-severity ${esc(report.severity)}">${esc(report.severity)}</span><h3>${esc(report.verdict)}</h3><p>${esc(report.summary)}</p></div><span class="confidence">Confiance ${esc(report.confidence)}</span></div>
+    <div class="analysis-grid"><section><h3>Faits déterminants</h3>${analysisList(report.facts)}</section><section><h3>Contradictions</h3>${analysisList(report.contradictions)}</section><section><h3>Hypothèses</h3>${analysisList(report.hypotheses)}</section><section><h3>Contexte réseau</h3><p>${esc(report.network_context)}</p></section></div>
+    <div class="analysis-conclusion"><section><h3>Impact observé</h3><p>${esc(report.impact)}</p></section><section><h3>Action recommandée</h3><p>${esc(report.recommendation)}</p></section></div>
+    <details><summary>Limites de l’analyse</summary>${analysisList(report.limitations)}</details>${sources}
+    <footer><span>${payload.cached ? 'Analyse mémorisée' : 'Nouvelle analyse'} · ${esc(payload.model)} · ${number.format(payload.usage?.total_tokens || 0)} jetons</span><button class="command-button" type="button" ${refresh}><i data-lucide="refresh-cw"></i>Actualiser l’analyse</button></footer>
+  </div>`;
+}
+
+async function waitForAnalysis(endpoint, result) {
+  for (let attempt = 0; result.state === 'pending' && attempt < 95; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    result = await api(endpoint);
+  }
+  if (result.state === 'pending') throw new Error('L’analyse prend exceptionnellement plus de trois minutes. Elle continue peut-être côté serveur.');
+  if (result.state === 'failed') throw new Error(result.error || 'Analyse temporairement indisponible');
+  if (result.state !== 'complete') throw new Error('Aucune analyse mémorisée pour cette cible');
+  return result;
+}
+
+async function analyzeEvent(eventId, refresh = false) {
+  const body = document.querySelector('#analysis-body');
+  if (!body) return;
+  const targetKey = `event:${eventId}`;
+  state.analysisTarget = targetKey;
+  const buttons = document.querySelectorAll(`[data-analysis-event="${CSS.escape(String(eventId))}"]`);
+  buttons.forEach((button) => { button.disabled = true; });
+  body.innerHTML = '<div class="analysis-loading"><i data-lucide="loader-circle"></i><span>Bernard analyse en arrière-plan. Tu peux laisser cette fiche ouverte...</span></div>';
+  activateIcons();
+  try {
+    let result = await api(`/api/events/${encodeURIComponent(eventId)}/analysis`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh })
+    });
+    result = await waitForAnalysis(`/api/events/${encodeURIComponent(eventId)}/analysis`, result);
+    if (state.analysisTarget !== targetKey) return;
+    body.innerHTML = renderAnalysisReport(result, { kind: 'event', id: eventId });
+    buttons.forEach((button) => {
+      button.classList.add('cached');
+      button.title = 'Voir l’analyse mémorisée';
+      const label = button.querySelector('span');
+      if (label) label.textContent = 'Voir';
+    });
+    activateIcons();
+  } catch (error) {
+    if (state.analysisTarget === targetKey) body.innerHTML = `<div class="analysis-error"><strong>Analyse indisponible</strong><span>${esc(error.message)}</span></div>`;
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+async function loadCachedAnalysis(eventId) {
+  const body = document.querySelector('#analysis-body');
+  if (!body) return;
+  const targetKey = `event:${eventId}`;
+  state.analysisTarget = targetKey;
+  body.innerHTML = '<div class="analysis-loading"><i data-lucide="loader-circle"></i><span>Chargement de l’analyse mémorisée...</span></div>';
+  activateIcons();
+  try {
+    const result = await api(`/api/events/${encodeURIComponent(eventId)}/analysis`);
+    if (result.state === 'complete' && state.analysisTarget === targetKey) {
+      body.innerHTML = renderAnalysisReport(result, { kind: 'event', id: eventId });
+      activateIcons();
+    } else if (result.state === 'pending') {
+      analyzeEvent(eventId);
+    } else {
+      body.innerHTML = '<div class="analysis-empty">Choisis une requête dans la chronologie.</div>';
+    }
+  } catch {
+    body.innerHTML = '<div class="analysis-empty">Choisis une requête dans la chronologie.</div>';
+  }
+}
+
+async function analyzeIp(ip, range, refresh = false, start = true) {
+  const body = document.querySelector('#analysis-body');
+  if (!body) return false;
+  const targetKey = `ip:${ip}:${range}`;
+  const endpoint = `/api/ip/${encodeURIComponent(ip)}/analysis?range=${encodeURIComponent(range)}`;
+  state.analysisTarget = targetKey;
+  const buttons = document.querySelectorAll(`[data-analysis-ip="${CSS.escape(String(ip))}"]`);
+  buttons.forEach((button) => { button.disabled = true; });
+  body.innerHTML = `<div class="analysis-loading"><i data-lucide="loader-circle"></i><span>${start ? 'Bernard analyse toute l’activité de cette IP en arrière-plan...' : 'Chargement de l’analyse IP mémorisée...'}</span></div>`;
+  activateIcons();
+  try {
+    let result = start ? await api(endpoint, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh })
+    }) : await api(endpoint);
+    if (!start && result.state === 'idle') {
+      body.innerHTML = '<div class="analysis-empty"><strong>Analyse toute l’IP</strong><span>Toutes les requêtes de la période contribueront au diagnostic.</span></div>';
+      return false;
+    }
+    result = await waitForAnalysis(endpoint, result);
+    if (state.analysisTarget !== targetKey) return false;
+    body.innerHTML = renderAnalysisReport(result, { kind: 'ip', ip, range });
+    buttons.forEach((button) => {
+      button.classList.add('cached');
+      const label = button.querySelector('span');
+      if (label) label.textContent = result.stale ? 'Actualiser l’IP' : 'Voir l’analyse IP';
+    });
+    activateIcons();
+    return true;
+  } catch (error) {
+    if (state.analysisTarget === targetKey) body.innerHTML = `<div class="analysis-error"><strong>Analyse IP indisponible</strong><span>${esc(error.message)}</span></div>`;
+    return false;
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+function panel(title, subtitle, content, side = '') { return `<section class="panel"><header class="panel-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${side}</header>${content.startsWith('<div class="table') || content.startsWith('<div class="mobile') ? content : `<div class="panel-body">${content}</div>`}</section>`; }
+
+function mapPanel() {
+  return `<section class="panel map-panel"><header class="panel-header"><div><h2>Origine du trafic</h2><p>Position approximative des adresses IP observees</p></div><span class="map-count" id="map-count">0 origine</span></header><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
+}
+
+function overview(data, showMap = true) {
+  const s = data.summary;
+  return `${showMap ? mapPanel() : ''}<section class="metrics ${showMap ? 'metrics-compact' : ''}">
+    ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total)}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips)}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot)}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner)}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error)}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency)}
+  </section><div class="dashboard-grid"><div class="stack">
+    ${panel('Activite', 'Requetes par heure', `${chart(data.timeline)}<div class="legend"><span>Requetes</span><span class="danger">Suspects</span></div>`)}
+    ${panel('Derniers evenements', 'Lecture directe des journaux', eventRows(data.recent))}
+  </div><div class="stack">
+    ${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}
+    ${panel('IP a surveiller', 'Risque puis volume', `<div class="distribution">${data.topIps.slice(0, 7).map((item) => `<div class="bar-row">${ipIdentity(item, true)}<div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.max(3, Number(item.risk))}%"></div></div>${risk(item.risk)}</div>`).join('')}</div>`)}
+    ${panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`)}
+  </div></div>`;
+}
+
+function destroyMap() {
+  if (!state.map) return;
+  state.map.remove();
+  state.map = null;
+}
+
+function renderWorldMap(data) {
+  const toolkit = globalThis.NeuribrainMap;
+  const container = document.querySelector('#world-map');
+  if (!container || !toolkit?.L || !toolkit?.countries) return;
+  const { L } = toolkit;
+  const map = L.map(container, {
+    minZoom: 1,
+    maxZoom: 8,
+    zoomControl: true,
+    attributionControl: true,
+    maxBounds: [[-85, -190], [85, 190]],
+    maxBoundsViscosity: 1
+  });
+  state.map = map;
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>');
+  map.attributionControl.addAttribution('Natural Earth');
+  L.geoJSON(toolkit.countries, {
+    interactive: false,
+    style: { color: '#ffffff', weight: 0.7, fillColor: '#dbe4e9', fillOpacity: 1 }
+  }).addTo(map);
+  map.fitBounds([[-58, -178], [78, 178]], { padding: [8, 8] });
+  const colors = { unknown: '#13875b', human: '#13875b', robot: '#6941c6', scanner: '#c23b3b', automation: '#a95d00', error: '#7a4242' };
+  const points = Array.isArray(data?.points) ? data.points : [];
+  for (const point of points) {
+    const color = colors[point.classification] || '#2463eb';
+    const radius = Math.min(18, 5 + Math.log2(Math.max(1, Number(point.requests))) * 1.8);
+    const popup = `<div class="map-popup"><div>${status(point.classification)}<strong>${number.format(point.requests)} requete${Number(point.requests) > 1 ? 's' : ''}</strong></div>${point.label ? `<b>${esc(point.label)}</b>` : ''}<button class="ip-button" data-ip="${esc(point.ip)}">${esc(point.ip)}</button><span>${esc(locationName(point))}</span><small>${esc(deviceName(point.client))} · risque ${esc(point.risk)}</small></div>`;
+    L.circleMarker([point.location.latitude, point.location.longitude], {
+      radius,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: color,
+      fillOpacity: 0.88
+    }).bindPopup(popup, { minWidth: 220 }).addTo(map);
+  }
+  document.querySelector('#map-count').textContent = `${number.format(points.length)} origine${points.length > 1 ? 's' : ''}`;
+  document.querySelector('#map-empty').hidden = points.length !== 0;
+  setTimeout(() => map.invalidateSize(), 0);
+}
+
+function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees`, eventRows(events)); }
+function ipView(data) {
+  const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
+  const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
+  const body = `${desktop}${mobile}<p class="geo-note">Géolocalisation IP approximative. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>`;
+  return panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body);
+}
+
+async function systemView() {
+  const data = await api('/api/system');
+  const availableMemory = data.memory.available ?? data.memory.free;
+  const usedMemory = data.memory.total - availableMemory;
+  const usedDisk = data.disk ? data.disk.total - data.disk.free : 0;
+  return `<section class="metrics">${metric('Disponibilite', `${Math.floor(data.uptime / 86400)} j`, 'Depuis le dernier demarrage', 'clock-3')}${metric('Charge', Number(data.load[0]).toFixed(2), 'Moyenne sur 1 minute', 'cpu')}${metric('Memoire', `${Math.round(usedMemory / data.memory.total * 100)} %`, `${fmtBytes(usedMemory)} utilises, ${fmtBytes(availableMemory)} disponibles`, 'memory-stick')}${metric('Disque', data.disk ? `${Math.round(usedDisk / data.disk.total * 100)} %` : '--', data.disk ? `${fmtBytes(data.disk.free)} libres` : 'Indisponible', 'hard-drive')}</section>${panel('Services', 'Etat systemd au dernier controle', `<div class="service-grid">${data.services.map((service) => `<div class="service ${service.status === 'active' ? '' : 'off'}"><span class="service-dot"></span><span><strong>${esc(service.name)}</strong><small>${esc(service.status)}</small></span></div>`).join('')}</div>`)}`;
+}
+
+async function load() {
+  destroyMap();
+  view.innerHTML = '<div class="loading">Chargement des donnees...</div>';
+  try {
+    if (!state.session) state.session = await api('/api/session');
+    document.querySelector('#identity-name').textContent = state.session.identity.name || 'Pat';
+    updateSync(state.session.collector);
+    if (state.view === 'system') view.innerHTML = await systemView();
+    else {
+      const requests = [api(`/api/dashboard?${query()}`)];
+      if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
+      const [dashboard, mapData] = await Promise.all(requests);
+      state.dashboard = dashboard;
+      if (state.view === 'overview') { view.innerHTML = overview(state.dashboard); renderWorldMap(mapData); }
+      else if (state.view === 'traffic') view.innerHTML = overview(state.dashboard, false);
+      else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
+      else {
+        const classifications = state.view === 'robots' ? ['robot'] : state.classifications;
+        const params = query({ classifications, search: state.search, limit: 150 });
+        const data = await api(`/api/events?${params}`);
+        view.innerHTML = eventsView(data.events, state.view === 'robots' ? 'Robots et crawlers' : 'Journal des evenements');
+      }
+    }
+    activateIcons();
+  } catch (error) {
+    console.error('view-load-failed', error);
+    view.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+  }
+}
+
+function updateSync(collector) {
+  const banner = document.querySelector('#sync-banner');
+  const healthy = collector.status === 'synced';
+  banner.className = `sync-banner ${collector.status === 'error' ? 'error' : healthy ? '' : 'warning'}`;
+  document.querySelector('#sync-title').textContent = healthy ? 'Journaux synchronises' : collector.status === 'error' ? 'Collecte interrompue' : 'Collecteur en attente';
+  document.querySelector('#sync-detail').textContent = healthy ? `${number.format(collector.accepted)} evenements integres depuis le demarrage` : (collector.error || 'Le journal Nginx sera pris en charge automatiquement');
+  document.querySelector('#sync-time').textContent = collector.lastCollectedAt ? fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--';
+  document.querySelector('#side-status').textContent = healthy ? 'Collecte active' : 'Collecte a verifier';
+  document.querySelector('#side-updated').textContent = collector.lastCollectedAt ? `Mis a jour ${fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit' })}` : 'En attente';
+}
+
+async function openIp(ip) {
+  state.analysisTarget = null;
+  const dialog = document.querySelector('#ip-dialog');
+  document.querySelector('#dialog-title').textContent = ip;
+  const content = document.querySelector('#dialog-content'); content.innerHTML = '<div class="loading">Chargement...</div>'; dialog.showModal();
+  try {
+    const data = await api(`/api/ip/${encodeURIComponent(ip)}?range=${state.range}`), s = data.summary;
+    document.querySelector('#dialog-title').textContent = data.tag?.label || ip;
+    const primaryClient = data.agents[0]?.client;
+    const location = data.location;
+    const coordinates = Number.isFinite(location?.latitude) && Number.isFinite(location?.longitude) ? `${Number(location.latitude).toFixed(2)}, ${Number(location.longitude).toFixed(2)}` : 'Non disponibles';
+    const paths = data.paths.length ? `<div class="distribution">${data.paths.map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill" style="width:${Math.max(4, item.requests / data.paths[0].requests * 100)}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>` : '<div class="empty compact">Aucun chemin</div>';
+    const agents = data.agents.map((agent) => `<div class="agent-row"><div><strong>${esc(deviceName(agent.client))}</strong><small>${esc(deviceDetail(agent.client))}</small><code>${esc(agent.user_agent || 'vide')}</code></div><strong>${number.format(agent.requests)}</strong></div>`).join('');
+    const tagEditor = `<form class="tag-editor" id="ip-tag-form"><label><span>Nom de cette IP</span><input id="ip-tag-input" type="text" maxlength="80" autocomplete="off" placeholder="Ex. Pat, téléphone de Pat" value="${esc(data.tag?.label || '')}"></label><div class="tag-actions"><button class="command-button primary" type="submit"><i data-lucide="save"></i>Enregistrer</button>${data.tag ? '<button class="command-button" id="ip-tag-delete" type="button"><i data-lucide="trash-2"></i>Retirer</button>' : ''}</div><p id="ip-tag-feedback">Le nom sera affiché sur tout l’historique associé à cette adresse exacte.</p></form>`;
+    const analystReady = state.session?.analyst?.configured;
+    const ipAnalysisLabel = data.ipAnalysis ? (data.ipAnalysis.stale ? 'Actualiser l’IP' : 'Voir l’analyse IP') : 'Analyser l’IP';
+    const ipAnalysisButton = `<button class="command-button primary ip-analysis-command ${data.ipAnalysis ? 'cached' : ''}" type="button" data-analysis-ip="${esc(ip)}" data-analysis-range="${esc(state.range)}" ${analystReady ? '' : 'disabled'}><i data-lucide="scan-search"></i><span>${ipAnalysisLabel}</span></button>`;
+    const analystPanel = `<section class="panel analyst-panel" id="analyst-panel"><header class="panel-header"><div><h2>Analyse Bernard</h2><p>${analystReady ? 'Diagnostic global de l’IP et zoom par requête' : 'Clé API OpenAI à configurer'}</p></div>${ipAnalysisButton}</header><div class="panel-body" id="analysis-body">${analystReady ? '<div class="analysis-empty"><strong>Analyse toute l’IP</strong><span>Toutes les requêtes de la période contribuent au diagnostic. Tu peux aussi examiner une ligne précise avec les boutons Voir ou Analyser.</span></div>' : '<div class="analysis-error"><strong>Bernard n’est pas encore connecté</strong><span>La fonction sera disponible après la configuration sécurisée de la clé API.</span></div>'}</div><p class="analysis-disclosure">L’analyse IP utilise les agrégats complets de la période et un détail récent borné. Une analyse peut transmettre à OpenAI l’adresse, les User-Agents et les chemins expurgés. Aucun secret, cookie, corps ou paramètre d’URL n’est envoyé.</p></section>`;
+    const dangerZone = `<section class="danger-zone"><div><strong>Supprimer cette IP</strong><p>Efface ses ${number.format(s.requests)} événements et son éventuel nom. Les nouvelles requêtes de cette adresse pourront réapparaître.</p></div><button class="command-button danger" id="ip-delete-start" type="button"><i data-lucide="trash-2"></i>Supprimer</button><div class="delete-confirmation" id="ip-delete-confirmation" hidden><strong>Supprimer définitivement cette IP de la base Watch ?</strong><span><button class="command-button" id="ip-delete-cancel" type="button">Annuler</button><button class="command-button danger" id="ip-delete-confirm" type="button"><i data-lucide="trash-2"></i>Confirmer la suppression</button></span><small id="ip-delete-feedback"></small></div></section>`;
+    content.innerHTML = `${tagEditor}<section class="metrics ip-metrics">${metric('Requetes', number.format(s.requests), 'Sur la période', 'activity')}${metric('Appareil', deviceName(primaryClient), deviceDetail(primaryClient) || 'Non identifié', 'monitor-smartphone')}${metric('Localisation', locationName({ location, country: s.country }), `Coordonnées approx. ${coordinates}`, 'map-pin')}${metric('Risque', s.risk, `${number.format(s.scanners)} requetes suspectes`, 'gauge')}</section><div class="ip-detail-grid">${panel('Chemins principaux', 'Regroupés sur la période', paths)}${panel('Clients observés', 'User-Agent déclaratif et donc usurpable', agents || '<div class="empty compact">Aucun client</div>')}</div><div class="section-gap">${panel('Chronologie de cette IP', `${data.activity.length} dernières requêtes sur la période sélectionnée`, eventRows(data.activity, true))}</div><div class="section-gap">${analystPanel}</div><p class="geo-note">La ville et les coordonnées désignent une zone IP approximative, jamais une adresse physique. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>${dangerZone}`;
+    activateIcons();
+    const cachedEvent = analystReady ? data.activity.find((event) => event.analysis_cached) : null;
+    if (analystReady) analyzeIp(ip, state.range, false, false).then((loaded) => {
+      if (!loaded && cachedEvent) loadCachedAnalysis(cachedEvent.id);
+    });
+    document.querySelector('#ip-tag-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const label = document.querySelector('#ip-tag-input').value.trim();
+      const feedback = document.querySelector('#ip-tag-feedback');
+      if (!label) { feedback.textContent = 'Entre un nom avant d’enregistrer.'; return; }
+      try {
+        feedback.textContent = 'Enregistrement...';
+        await api(`/api/ip/${encodeURIComponent(ip)}/tag`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label }) });
+        dialog.close(); await load(); openIp(ip);
+      } catch (error) { feedback.textContent = error.message; }
+    });
+    document.querySelector('#ip-tag-delete')?.addEventListener('click', async () => {
+      const feedback = document.querySelector('#ip-tag-feedback');
+      try {
+        feedback.textContent = 'Suppression...';
+        await api(`/api/ip/${encodeURIComponent(ip)}/tag`, { method: 'DELETE' });
+        dialog.close(); await load(); openIp(ip);
+      } catch (error) { feedback.textContent = error.message; }
+    });
+    const deleteStart = document.querySelector('#ip-delete-start');
+    const deleteConfirmation = document.querySelector('#ip-delete-confirmation');
+    deleteStart.addEventListener('click', () => {
+      deleteStart.hidden = true;
+      deleteConfirmation.hidden = false;
+      deleteConfirmation.scrollIntoView({ block: 'nearest' });
+    });
+    document.querySelector('#ip-delete-cancel').addEventListener('click', () => {
+      deleteConfirmation.hidden = true;
+      deleteStart.hidden = false;
+    });
+    document.querySelector('#ip-delete-confirm').addEventListener('click', async (event) => {
+      const feedback = document.querySelector('#ip-delete-feedback');
+      event.currentTarget.disabled = true;
+      feedback.textContent = 'Suppression en cours...';
+      try {
+        await api(`/api/ip/${encodeURIComponent(ip)}`, { method: 'DELETE' });
+        dialog.close();
+        await load();
+      } catch (error) {
+        event.currentTarget.disabled = false;
+        feedback.textContent = error.message;
+      }
+    });
+  } catch (error) { content.innerHTML = `<div class="empty">${esc(error.message)}</div>`; }
+}
+
+function setView(name) {
+  state.view = titles[name] ? name : 'overview'; location.hash = state.view;
+  document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
+  document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
+  load();
+}
+
+document.querySelectorAll('.nav a').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); setView(link.dataset.view); }));
+document.querySelector('#range').addEventListener('change', (event) => { state.range = event.target.value; load(); });
+document.querySelector('#host').addEventListener('change', (event) => { state.host = event.target.value; load(); });
+document.querySelectorAll('input[name="classification"]').forEach((input) => input.addEventListener('change', () => {
+  state.classifications = [...document.querySelectorAll('input[name="classification"]:checked')].map((item) => item.value);
+  load();
+}));
+let searchTimer; document.querySelector('#search').addEventListener('input', (event) => { state.search = event.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (state.view !== 'events') setView('events'); else load(); }, 350); });
+document.querySelector('#refresh').addEventListener('click', () => { state.session = null; load(); });
+document.querySelector('#dialog-close').addEventListener('click', () => document.querySelector('#ip-dialog').close());
+document.addEventListener('click', (event) => {
+  const analysisButton = event.target.closest('[data-analysis-event]');
+  if (analysisButton) { analyzeEvent(analysisButton.dataset.analysisEvent, analysisButton.dataset.analysisRefresh === 'true'); return; }
+  const ipAnalysisButton = event.target.closest('[data-analysis-ip]');
+  if (ipAnalysisButton) { analyzeIp(ipAnalysisButton.dataset.analysisIp, ipAnalysisButton.dataset.analysisRange || state.range, ipAnalysisButton.dataset.analysisRefresh === 'true'); return; }
+  const ipButton = event.target.closest('[data-ip]');
+  if (ipButton) openIp(ipButton.dataset.ip);
+});
+window.addEventListener('hashchange', () => { const next = location.hash.slice(1); if (next && next !== state.view) setView(next); });
+setInterval(() => { state.session = null; load(); }, 30000);
+activateIcons(); setView(state.view);
