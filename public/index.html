@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260719-3">
+  <link rel="stylesheet" href="styles.css?v=20260719-4">
 </head>
 <body>
   <div class="app-shell">
@@ -36,6 +36,7 @@
           <h1 id="view-title">Vue d'ensemble</h1>
         </div>
         <div class="top-actions">
+          <span class="demo-chip" id="demo-chip" hidden><span></span>Démo · lecture seule</span>
           <button class="icon-button" id="refresh" type="button" title="Actualiser" aria-label="Actualiser"><i data-lucide="refresh-cw"></i></button>
           <button class="identity" type="button" title="Session Cloudflare Access">
             <span class="avatar">P</span><span><strong id="identity-name">Pat</strong><small id="identity-mode">Acces prive</small></span>
@@ -50,7 +51,14 @@
           <span class="sync-time" id="sync-time">--:--</span>
         </section>
 
-        <section class="filters" aria-label="Filtres">
+        <section class="ai-prompt-preview" id="ai-prompt-preview" aria-label="Aperçu du futur assistant GPT">
+          <span class="ai-prompt-icon"><i data-lucide="sparkles"></i></span>
+          <div class="ai-prompt-copy"><strong>Interrogez vos données avec GPT-5.6</strong><span>Posez une question sur le trafic affiché dans votre dashboard.</span></div>
+          <label class="ai-prompt-input"><span class="sr-only">Question pour GPT-5.6</span><input type="text" readonly placeholder="Ex. Je vois un pic de requêtes cette nuit, explique-le-moi…"></label>
+          <button class="ai-prompt-button" type="button" disabled><i data-lucide="arrow-up"></i><span>Bientôt disponible</span></button>
+        </section>
+
+        <div id="filters-home"><section class="filters" id="dashboard-filters" aria-label="Filtres">
           <label><span>Periode</span><select id="range"><option value="1h">1 heure</option><option value="6h">6 heures</option><option value="24h" selected>24 heures</option><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="90d">90 jours</option><option value="365d">1 an</option></select></label>
           <label><span>Site</span><select id="host"><option value="">Tous les sites</option><option value="neuribrain.com">neuribrain.com</option><option value="truemoment.fr">truemoment.fr</option></select></label>
           <fieldset class="nature-filter">
@@ -65,7 +73,7 @@
             </div>
           </fieldset>
           <label class="search-field"><span>Recherche</span><span class="input-wrap"><i data-lucide="search"></i><input id="search" type="search" placeholder="Nom, IP, chemin ou robot" autocomplete="off"></span></label>
-        </section>
+        </section></div>
 
         <div id="view" aria-live="polite"></div>
       </main>
@@ -79,6 +87,6 @@
 
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-1"></script>
-  <script type="module" src="app.js?v=20260719-3"></script>
+  <script type="module" src="app.js?v=20260719-4"></script>
 </body>
 </html>

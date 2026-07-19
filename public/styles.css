@@ -93,3 +93,59 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .sort-button svg { height: 13px; width: 13px; }
 .site-badge { background: #e9f0ff; border: 1px solid #d5e1fa; border-radius: 999px; color: #234b8d; display: inline-flex; font-size: .76rem; font-weight: 800; padding: .2rem .48rem; white-space: nowrap; }
 .event-site { margin-bottom: .45rem; }
+
+/* Composition dashboard v0.6 : assistant, filtres cartographiques et démo compacte. */
+.demo-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid #b9e2ce; border-radius: 999px; color: #087a59; background: var(--green-soft); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.demo-chip[hidden] { display: none; }
+.sync-banner[hidden] { display: none; }
+.demo-chip > span { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.ai-prompt-preview { display: grid; grid-template-columns: 38px minmax(220px, .8fr) minmax(320px, 1.4fr) auto; align-items: center; gap: 12px; min-height: 66px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid #d8ccf6; border-left: 4px solid var(--violet); border-radius: var(--radius); background: linear-gradient(105deg, #f6f2ff, #fff); }
+.ai-prompt-icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--violet); background: #ece5ff; }
+.ai-prompt-icon svg { width: 19px; }
+.ai-prompt-copy strong, .ai-prompt-copy span { display: block; }
+.ai-prompt-copy strong { font-size: 13px; }
+.ai-prompt-copy span { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.ai-prompt-input input { height: 40px; padding-left: 12px; color: var(--muted); background: #fff; }
+.ai-prompt-input input::placeholder { color: #8994a0; opacity: 1; }
+.ai-prompt-button { min-height: 40px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid #d8ccf6; border-radius: 6px; color: #6240b5; background: #f0ebff; font-size: 11px; font-weight: 800; }
+.ai-prompt-button svg { width: 15px; }
+.ai-prompt-button:disabled { cursor: default; opacity: .8; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.map-filter-slot { padding: 10px 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #f8fafb; }
+.map-filter-slot .filters { margin: 0; }
+.map-legend .error::before { background: #7a4242; }
+.scenario-panel { overflow: hidden; }
+.scenario-panel > summary { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.scenario-panel > summary::-webkit-details-marker { display: none; }
+.scenario-panel > summary strong, .scenario-panel > summary small { display: block; }
+.scenario-panel > summary strong { font-size: 15px; }
+.scenario-panel > summary small { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.scenario-toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.scenario-toggle svg { width: 15px; transition: transform .2s ease; }
+.scenario-panel[open] .scenario-toggle svg { transform: rotate(180deg); }
+.scenario-panel[open] .scenario-toggle > span { font-size: 0; }
+.scenario-panel[open] .scenario-toggle > span::after { content: 'Masquer'; font-size: 10px; }
+
+@media (max-width: 1120px) {
+  .ai-prompt-preview { grid-template-columns: 38px 1fr auto; }
+  .ai-prompt-input { grid-column: 2 / -1; }
+}
+@media (max-width: 1400px) {
+  .map-filter-slot .filters { grid-template-columns: 140px 180px minmax(360px, 1fr); }
+  .map-filter-slot .search-field { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .demo-chip { padding: 5px 7px; font-size: 0; }
+  .demo-chip::after { content: 'Démo'; font-size: 9px; }
+  .ai-prompt-preview { grid-template-columns: 34px 1fr; gap: 9px; }
+  .ai-prompt-icon { width: 32px; height: 32px; }
+  .ai-prompt-input, .ai-prompt-button { grid-column: 1 / -1; }
+  .ai-prompt-button { justify-content: center; }
+  .map-filter-slot { padding: 10px; }
+  .map-filter-slot .filters { grid-template-columns: 1fr 1fr; }
+  .map-filter-slot .nature-filter, .map-filter-slot .search-field { grid-column: 1 / -1; }
+}
+@media (max-width: 390px) {
+  .map-filter-slot .filters { grid-template-columns: 1fr; }
+  .map-filter-slot .nature-filter, .map-filter-slot .search-field { grid-column: auto; }
+}

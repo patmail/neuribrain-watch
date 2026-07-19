@@ -33,6 +33,8 @@ test('la carte utilise le rendu vectoriel local et le regroupement des points', 
   assert.match(app, /clusterRadius/);
   assert.match(app, /Natural Earth · rendu local/);
   assert.doesNotMatch(html, /leaflet\.css/);
+  assert.match(app, /clusterProperties/);
+  assert.match(app, /singleColor/);
 });
 
 test('la demonstration expose des scenarios guidés avec analyse préchargée', () => {
@@ -40,4 +42,17 @@ test('la demonstration expose des scenarios guidés avec analyse préchargée', 
   assert.match(app, /data-demo-scenario/);
   assert.match(app, /exploreScenario/);
   assert.match(app, /api\/demo\/scenarios/);
+  assert.match(app, /<details class="panel scenario-panel">/);
+});
+
+test('les filtres rejoignent la carte sur la vue ensemble', () => {
+  assert.match(html, /id="dashboard-filters"/);
+  assert.match(app, /id="map-filter-slot"/);
+  assert.match(app, /append\(filterBar\)/);
+});
+
+test('le futur assistant GPT dispose de son emplacement sans interaction active', () => {
+  assert.match(html, /ai-prompt-preview/);
+  assert.match(html, /Interrogez vos données avec GPT-5\.6/);
+  assert.match(html, /ai-prompt-button" type="button" disabled/);
 });

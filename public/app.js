@@ -263,7 +263,7 @@ async function analyzeIp(ip, range, refresh = false, start = true) {
 function panel(title, subtitle, content, side = '') { return `<section class="panel"><header class="panel-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${side}</header>${content.startsWith('<div class="table') || content.startsWith('<div class="mobile') ? content : `<div class="panel-body">${content}</div>`}</section>`; }
 
 function mapPanel() {
-  return `<section class="panel map-panel"><header class="panel-header"><div><h2>Origine du trafic</h2><p>Position approximative des adresses IP observees</p></div><span class="map-count" id="map-count">0 origine</span></header><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
+  return `<section class="panel map-panel"><header class="panel-header"><div><h2>Origine du trafic</h2><p>Position approximative des adresses IP observees</p></div><span class="map-count" id="map-count">0 origine</span></header><div class="map-filter-slot" id="map-filter-slot"></div><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div><div class="map-legend" aria-label="Legende"><span class="human">Humain</span><span class="robot">Robot</span><span class="scanner">Suspect</span><span class="automation">Automatisation</span><span class="error">Erreur</span></div></div><p class="geo-note">Localisation IP approximative. Fond Natural Earth, donnees geographiques traitees localement avec DB-IP Lite.</p></section>`;
 }
 
 function scenarioPanel(catalog) {
@@ -273,7 +273,7 @@ function scenarioPanel(catalog) {
     <div class="scenario-copy"><span class="scenario-badge">${esc(scenario.badge)}</span><h3>${esc(scenario.title)}</h3><p>${esc(scenario.summary)}</p><small>${number.format(scenario.eventCount)} événements · analyse IA prête</small></div>
     <button class="scenario-action" type="button" data-demo-scenario="${esc(scenario.id)}"><span>Explorer</span><i data-lucide="arrow-right"></i></button>
   </article>`).join('');
-  return `<section class="panel scenario-panel"><header class="panel-header"><div><h2>Scénarios guidés</h2><p>${number.format(catalog.eventCount)} événements synthétiques sur un an · choisissez une anomalie à expliquer</p></div><span class="map-count">6 CAS IA</span></header><div class="scenario-grid">${cards}</div></section>`;
+  return `<details class="panel scenario-panel"><summary><span><strong>Scénarios guidés</strong><small>${number.format(catalog.eventCount)} événements synthétiques · 6 analyses prêtes</small></span><span class="scenario-toggle"><span>Afficher</span><i data-lucide="chevron-down"></i></span></summary><div class="scenario-grid">${cards}</div></details>`;
 }
 
 function overview(data, showMap = true, catalog = null) {
@@ -320,9 +320,22 @@ function renderWorldMap(data) {
     color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
   } })) };
   map.on('load', () => {
-    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: true, clusterMaxZoom: 5, clusterRadius: 46 });
+    map.addSource('traffic', { type: 'geojson', data: geojson, cluster: true, clusterMaxZoom: 5, clusterRadius: 38, clusterProperties: {
+      human_count: ['+', ['case', ['==', ['get', 'classification'], 'unknown'], 1, 0]],
+      robot_count: ['+', ['case', ['==', ['get', 'classification'], 'robot'], 1, 0]],
+      scanner_count: ['+', ['case', ['==', ['get', 'classification'], 'scanner'], 1, 0]],
+      automation_count: ['+', ['case', ['==', ['get', 'classification'], 'automation'], 1, 0]],
+      error_count: ['+', ['case', ['==', ['get', 'classification'], 'error'], 1, 0]]
+    } });
+    const singleColor = state.classifications.length === 1 ? colors[state.classifications[0]] : null;
+    const clusterColor = singleColor || ['case',
+      ['all', ['>=', ['get', 'human_count'], ['get', 'robot_count']], ['>=', ['get', 'human_count'], ['get', 'scanner_count']], ['>=', ['get', 'human_count'], ['get', 'automation_count']], ['>=', ['get', 'human_count'], ['get', 'error_count']]], colors.unknown,
+      ['all', ['>=', ['get', 'robot_count'], ['get', 'scanner_count']], ['>=', ['get', 'robot_count'], ['get', 'automation_count']], ['>=', ['get', 'robot_count'], ['get', 'error_count']]], colors.robot,
+      ['all', ['>=', ['get', 'scanner_count'], ['get', 'automation_count']], ['>=', ['get', 'scanner_count'], ['get', 'error_count']]], colors.scanner,
+      ['>=', ['get', 'automation_count'], ['get', 'error_count']], colors.automation,
+      colors.error];
     map.addLayer({ id: 'traffic-clusters', type: 'circle', source: 'traffic', filter: ['has', 'point_count'], paint: {
-      'circle-color': '#2463eb', 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+      'circle-color': clusterColor, 'circle-opacity': 0.9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
       'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 50, 24, 200, 30]
     } });
     map.addLayer({ id: 'traffic-points', type: 'circle', source: 'traffic', filter: ['!', ['has', 'point_count']], paint: {
@@ -366,6 +379,9 @@ async function systemView() {
 
 async function load() {
   destroyMap();
+  const filterBar = document.querySelector('#dashboard-filters');
+  const filterHome = document.querySelector('#filters-home');
+  if (filterBar && filterBar.parentElement !== filterHome) filterHome.append(filterBar);
   view.innerHTML = '<div class="loading">Chargement des donnees...</div>';
   try {
     if (!state.session) state.session = await api('/api/session');
@@ -382,7 +398,11 @@ async function load() {
       const [dashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
       if (scenarios) state.scenarios = scenarios;
-      if (state.view === 'overview') { view.innerHTML = overview(state.dashboard, true, state.scenarios); renderWorldMap(mapData); }
+      if (state.view === 'overview') {
+        view.innerHTML = overview(state.dashboard, true, state.scenarios);
+        document.querySelector('#map-filter-slot')?.append(filterBar);
+        renderWorldMap(mapData);
+      }
       else if (state.view === 'traffic') view.innerHTML = overview(state.dashboard, false);
       else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
       else {
@@ -402,14 +422,14 @@ async function load() {
 function updateSync(collector, demo = false) {
   const banner = document.querySelector('#sync-banner');
   if (demo) {
-    banner.className = 'sync-banner';
-    document.querySelector('#sync-title').textContent = 'Données de démonstration';
-    document.querySelector('#sync-detail').textContent = 'Un an de trafic synthétique, sans donnée personnelle ni secret de production';
-    document.querySelector('#sync-time').textContent = 'LECTURE SEULE';
+    banner.hidden = true;
+    document.querySelector('#demo-chip').hidden = false;
     document.querySelector('#side-status').textContent = 'Mode démonstration';
     document.querySelector('#side-updated').textContent = 'Scénario synthétique';
     return;
   }
+  banner.hidden = false;
+  document.querySelector('#demo-chip').hidden = true;
   const healthy = collector.status === 'synced';
   banner.className = `sync-banner ${collector.status === 'error' ? 'error' : healthy ? '' : 'warning'}`;
   document.querySelector('#sync-title').textContent = healthy ? 'Journaux synchronises' : collector.status === 'error' ? 'Collecte interrompue' : 'Collecteur en attente';
