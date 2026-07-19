@@ -29,7 +29,7 @@ const locations = [
   ['Mumbai', 'Maharashtra', 'Inde', 'IN', 19.076, 72.8777],
   ['Bangalore', 'Karnataka', 'Inde', 'IN', 12.9716, 77.5946],
   ['Dubai', 'Dubai', 'Emirats arabes unis', 'AE', 25.2048, 55.2708],
-  ['Tel Aviv', 'Tel Aviv', 'Israel', 'IL', 32.0853, 34.7818],
+  ['Zurich', 'Zurich', 'Suisse', 'CH', 47.3769, 8.5417],
   ['Bangkok', 'Bangkok', 'Thailande', 'TH', 13.7563, 100.5018],
   ['Jakarta', 'Jakarta', 'Indonesie', 'ID', -6.2088, 106.8456],
   ['Sydney', 'Nouvelle-Galles du Sud', 'Australie', 'AU', -33.8688, 151.2093],
@@ -49,6 +49,7 @@ const locations = [
 ];
 
 export function demoLocation(ip) {
+  if (String(ip) === '203.0.113.251') return { city: 'Zurich', region: 'Zurich', countryName: 'Suisse', countryCode: 'CH', latitude: 47.3769, longitude: 8.5417, demo: true };
   let seed = 2166136261;
   for (const char of String(ip)) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
   const [city, region, countryName, countryCode, latitude, longitude] = locations[seed % locations.length];

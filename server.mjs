@@ -15,6 +15,7 @@ import { createAnalyst } from './src/analyst.mjs';
 import { createAnalysisJobs } from './src/analysis-jobs.mjs';
 import { seedDemoData } from './scripts/seed-demo-lib.mjs';
 import { demoLocation, demoSystemStatus } from './src/demo.mjs';
+import { startDemoLive } from './src/demo-live.mjs';
 
 assertProductionConfig();
 const database = openDatabase(config.databasePath);
@@ -51,6 +52,7 @@ const analysisJobs = createAnalysisJobs({
   keyOf: (target) => target.kind === 'event' ? `event:${target.id}` : `ip:${target.ip}:${target.range}`,
   onError: (error) => console.error('analysis-failed', error?.message || 'unknown')
 });
+const demoLive = config.demoMode ? startDemoLive(database) : null;
 if (!config.demoMode) collector.start();
 
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -341,6 +343,7 @@ server.listen(config.port, config.host, () => console.log(`Neuribrain Observator
 
 function shutdown() {
   collector.stop();
+  demoLive?.stop();
   clearInterval(pruneTimer);
   server.close(() => { database.close(); process.exit(0); });
   setTimeout(() => process.exit(1), 5000).unref();

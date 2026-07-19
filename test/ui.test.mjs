@@ -69,3 +69,19 @@ test('chaque indicateur expose une explication au survol et au clavier', () => {
   assert.match(app, /data-tooltip/);
   assert.match(app, /tabindex="0"/);
 });
+
+test('la fiche IP place l analyse sous les indicateurs et filtre sa chronologie', () => {
+  assert.match(app, /metricSection\.after\(analystSection\)/);
+  assert.match(app, /id="ip-event-search"/);
+  assert.match(app, /id="ip-event-sort"/);
+  assert.match(app, /renderIpEvents/);
+});
+
+test('la demonstration actualise uniquement les donnees visibles en direct', () => {
+  assert.match(app, /function refreshLiveData/);
+  assert.match(app, /getSource\('traffic'\)\?\.setData/);
+  assert.match(app, /setInterval\(refreshLiveData, 4000\)/);
+  assert.doesNotMatch(app, /refreshLiveData[\s\S]{0,2500}load\(\)/);
+  assert.match(app, /tone-warning/);
+  assert.match(app, /tone-critical/);
+});

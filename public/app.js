@@ -67,8 +67,27 @@ function activateIcons() {
   }
 }
 
-function metric(label, value, detail, icon, tone = '', help = detail) {
-  return `<article class="metric"><div class="metric-head"><span>${esc(label)}</span><span class="metric-help ${tone}" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
+function metric(label, value, detail, icon, tone = '', help = detail, key = '') {
+  const keys = { Requetes: 'total', 'IP distinctes': 'ips', Robots: 'robot', Suspects: 'scanner', 'Erreurs serveur': 'error', 'Temps moyen': 'latency' };
+  const metricKey = key || (state.renderingHome ? keys[label] : '');
+  const metricTone = tone || (metricKey ? state.metricTones?.[metricKey] : '');
+  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
+}
+
+function metricTones(data) {
+  const s = data.summary;
+  const totals = (data.timeline || []).map((row) => Number(row.humans || 0) + Number(row.robots || 0) + Number(row.scanners || 0) + Number(row.automations || 0) + Number(row.errors || 0));
+  const sorted = [...totals].sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  const peakRatio = median ? Math.max(...totals) / median : 1;
+  const ratio = (value) => Number(value || 0) / Math.max(1, Number(s.total || 0));
+  return {
+    total: peakRatio >= 4 ? 'critical' : peakRatio >= 2 ? 'warning' : 'good',
+    ips: Number(s.unique_ips) > 5000 ? 'warning' : 'good',
+    robot: ratio(s.robots) >= .65 ? 'critical' : ratio(s.robots) >= .35 ? 'warning' : 'good',
+    scanner: ratio(s.scanners) >= .12 ? 'critical' : ratio(s.scanners) >= .03 ? 'warning' : 'good',
+    error: ratio(s.errors) >= .05 ? 'critical' : ratio(s.errors) >= .01 ? 'warning' : 'good',
+    latency: Number(s.avg_ms || 0) >= 1000 ? 'critical' : Number(s.avg_ms || 0) >= 500 ? 'warning' : 'good'
+  };
 }
 
 function chart(rows) {
@@ -278,9 +297,12 @@ function scenarioHistory(catalog) {
 
 function overview(data, showMap = true, catalog = null) {
   const s = data.summary;
+  state.metricTones = metricTones(data);
+  state.renderingHome = true;
   const metrics = `<section class="metrics metrics-compact home-metrics">
     ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total, '', 'Nombre total de requêtes HTTP observées sur la période et volume de données transféré.')}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips, '', 'Nombre d’adresses IP uniques ayant effectué au moins une requête sur la période.')}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot, '', 'Requêtes classées comme robots à partir de leur User-Agent déclaré.')}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner, '', 'Requêtes visant des chemins sensibles ou présentant un comportement de scanner.')}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error, '', 'Réponses HTTP 5xx indiquant un échec traité côté serveur ou proxy.')}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency, '', 'Durée moyenne de traitement des requêtes observées sur la période.')}
   </section>`;
+  state.renderingHome = false;
   if (showMap) return `${metrics}${mapPanel()}`;
   const paths = panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`);
   return `${metrics}<div class="traffic-layout"><div class="stack">${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}</div><div class="stack">${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}${paths}</div></div>`;
@@ -462,6 +484,28 @@ async function openIp(ip) {
     const analystPanel = `<section class="panel analyst-panel" id="analyst-panel"><header class="panel-header"><div><h2>Analyse Bernard</h2><p>${analystReady ? 'Diagnostic global de l’IP et zoom par requête' : 'Clé API OpenAI à configurer'}</p></div>${ipAnalysisButton}</header><div class="panel-body" id="analysis-body">${analystReady ? '<div class="analysis-empty"><strong>Analyse toute l’IP</strong><span>Toutes les requêtes de la période contribuent au diagnostic. Tu peux aussi examiner une ligne précise avec les boutons Voir ou Analyser.</span></div>' : '<div class="analysis-error"><strong>Bernard n’est pas encore connecté</strong><span>La fonction sera disponible après la configuration sécurisée de la clé API.</span></div>'}</div><p class="analysis-disclosure">L’analyse IP utilise les agrégats complets de la période et un détail récent borné. Une analyse peut transmettre à OpenAI l’adresse, les User-Agents et les chemins expurgés. Aucun secret, cookie, corps ou paramètre d’URL n’est envoyé.</p></section>`;
     const dangerZone = state.session?.demo ? '' : `<section class="danger-zone"><div><strong>Supprimer cette IP</strong><p>Efface ses ${number.format(s.requests)} événements et son éventuel nom. Les nouvelles requêtes de cette adresse pourront réapparaître.</p></div><button class="command-button danger" id="ip-delete-start" type="button"><i data-lucide="trash-2"></i>Supprimer</button><div class="delete-confirmation" id="ip-delete-confirmation" hidden><strong>Supprimer définitivement cette IP de la base Watch ?</strong><span><button class="command-button" id="ip-delete-cancel" type="button">Annuler</button><button class="command-button danger" id="ip-delete-confirm" type="button"><i data-lucide="trash-2"></i>Confirmer la suppression</button></span><small id="ip-delete-feedback"></small></div></section>`;
     content.innerHTML = `${tagEditor}<section class="metrics ip-metrics">${metric('Requetes', number.format(s.requests), 'Sur la période', 'activity')}${metric('Appareil', deviceName(primaryClient), deviceDetail(primaryClient) || 'Non identifié', 'monitor-smartphone')}${metric('Localisation', locationName({ location, country: s.country }), `Coordonnées approx. ${coordinates}`, 'map-pin')}${metric('Risque', s.risk, `${number.format(s.scanners)} requetes suspectes`, 'gauge')}</section><div class="ip-detail-grid">${panel('Chemins principaux', 'Regroupés sur la période', paths)}${panel('Clients observés', 'User-Agent déclaratif et donc usurpable', agents || '<div class="empty compact">Aucun client</div>')}</div><div class="section-gap">${panel('Chronologie de cette IP', `${data.activity.length} dernières requêtes sur la période sélectionnée`, eventRows(data.activity, true))}</div><div class="section-gap">${analystPanel}</div><p class="geo-note">La ville et les coordonnées désignent une zone IP approximative, jamais une adresse physique. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>${dangerZone}`;
+    const analystSection = content.querySelector('#analyst-panel')?.parentElement;
+    const metricSection = content.querySelector('.ip-metrics');
+    if (analystSection && metricSection) metricSection.after(analystSection);
+    const timelineBody = content.querySelector('.ip-detail-grid + .section-gap .panel-body');
+    if (timelineBody) {
+      timelineBody.innerHTML = `<div class="ip-event-tools"><label><span>Filtrer les evenements</span><input id="ip-event-search" type="search" placeholder="Chemin, domaine, nature ou code"></label><label><span>Trier par</span><select id="ip-event-sort"><option value="occurred_at:desc">Date - plus recent</option><option value="occurred_at:asc">Date - plus ancien</option><option value="risk_score:desc">Risque - decroissant</option><option value="classification:asc">Nature - A-Z</option><option value="path:asc">Requete - A-Z</option><option value="status:asc">Code HTTP - croissant</option></select></label></div><div id="ip-event-results"></div>`;
+      const renderIpEvents = () => {
+        const needle = content.querySelector('#ip-event-search')?.value.trim().toLowerCase() || '';
+        const [key, order] = (content.querySelector('#ip-event-sort')?.value || 'occurred_at:desc').split(':');
+        const filtered = data.activity.filter((item) => !needle || [item.host, item.path, item.method, item.status, labels[item.classification], item.user_agent].some((value) => String(value || '').toLowerCase().includes(needle)));
+        filtered.sort((left, right) => {
+          const a = left[key] ?? '', b = right[key] ?? '';
+          const result = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'fr', { numeric: true });
+          return order === 'asc' ? result : -result;
+        });
+        content.querySelector('#ip-event-results').innerHTML = filtered.length ? `<p class="ip-event-count">${number.format(filtered.length)} evenement${filtered.length > 1 ? 's' : ''}</p>${eventRows(filtered, true)}` : '<div class="empty compact">Aucun evenement ne correspond au filtre.</div>';
+        activateIcons();
+      };
+      content.querySelector('#ip-event-search').addEventListener('input', renderIpEvents);
+      content.querySelector('#ip-event-sort').addEventListener('change', renderIpEvents);
+      renderIpEvents();
+    }
     activateIcons();
     const cachedEvent = analystReady ? data.activity.find((event) => event.analysis_cached) : null;
     if (analystReady) analyzeIp(ip, state.range, false, false).then((loaded) => {
@@ -511,6 +555,52 @@ async function openIp(ip) {
       }
     });
   } catch (error) { content.innerHTML = `<div class="empty">${esc(error.message)}</div>`; }
+}
+
+let liveRefreshBusy = false;
+async function refreshLiveData() {
+  if (liveRefreshBusy || !state.session?.demo || !['overview', 'traffic'].includes(state.view) || document.hidden) return;
+  liveRefreshBusy = true;
+  try {
+    const requests = [api(`/api/dashboard?${query()}`)];
+    if (state.view === 'overview') requests.push(api(`/api/map?${query()}`));
+    const [dashboard, mapData] = await Promise.all(requests);
+    state.dashboard = dashboard;
+    const s = dashboard.summary, tones = metricTones(dashboard);
+    const values = {
+      total: [number.format(s.total), fmtBytes(s.bytes)], ips: [number.format(s.unique_ips), 'Origines observees'],
+      robot: [number.format(s.robots), 'User-Agents identifies'], scanner: [number.format(s.scanners), 'Chemins sensibles testes'],
+      error: [number.format(s.errors), 'Reponses HTTP 5xx'], latency: [`${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx']
+    };
+    for (const [key, [value, detail]] of Object.entries(values)) {
+      const card = document.querySelector(`[data-metric="${key}"]`);
+      if (!card) continue;
+      const changed = card.querySelector('strong')?.textContent !== value;
+      card.querySelector('strong').textContent = value;
+      card.querySelector('small').textContent = detail;
+      card.classList.remove('tone-good', 'tone-warning', 'tone-critical');
+      card.classList.add(`tone-${tones[key]}`);
+      if (changed) {
+        card.classList.remove('metric-updated');
+        requestAnimationFrame(() => card.classList.add('metric-updated'));
+        setTimeout(() => card.classList.remove('metric-updated'), 900);
+      }
+    }
+    if (state.view === 'overview' && mapData) {
+      const colors = { unknown: '#13875b', human: '#13875b', robot: '#6941c6', scanner: '#c23b3b', automation: '#a95d00', error: '#7a4242' };
+      const geojson = { type: 'FeatureCollection', features: mapData.points.map((point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [point.location.longitude, point.location.latitude] }, properties: {
+        ip: point.ip, label: point.label || '', classification: point.classification, requests: Number(point.requests), risk: Number(point.risk), color: colors[point.classification] || '#2463eb', locationName: locationName(point), deviceName: deviceName(point.client)
+      } })) };
+      state.map?.getSource('traffic')?.setData(geojson);
+      const count = document.querySelector('#map-count');
+      if (count) count.textContent = `${number.format(mapData.points.length)} origine${mapData.points.length > 1 ? 's' : ''} · live`;
+    }
+    document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
+  } catch (error) {
+    console.warn('live-refresh-failed', error?.message || 'unknown');
+  } finally {
+    liveRefreshBusy = false;
+  }
 }
 
 function setView(name) {
@@ -608,4 +698,5 @@ document.addEventListener('pointerout', (event) => { const shell = event.target.
 document.addEventListener('focusin', (event) => { if (event.target.matches?.('.chart-target')) showChartTooltip(event.target); });
 document.addEventListener('focusout', (event) => { const tooltip = event.target.closest?.('.chart-shell')?.querySelector('.chart-tooltip'); if (tooltip) tooltip.hidden = true; });
 window.addEventListener('hashchange', () => { const next = location.hash.slice(1); if (next && next !== state.view) setView(next); });
+const liveRefreshTimer = setInterval(refreshLiveData, 4000);
 activateIcons(); setView(state.view);

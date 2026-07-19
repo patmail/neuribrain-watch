@@ -11,3 +11,9 @@ test('la carte de demonstration disperse les IP sur de nombreuses localisations'
   assert.ok(new Set(locations.map((location) => `${location.latitude},${location.longitude}`)).size >= 300);
   assert.equal(locations.every((location) => Math.abs(location.latitude) <= 90 && Math.abs(location.longitude) <= 180), true);
 });
+
+test('le scenario suspect principal est localise a Zurich', () => {
+  const location = demoLocation('203.0.113.251');
+  assert.equal(location.city, 'Zurich');
+  assert.equal(location.countryCode, 'CH');
+});

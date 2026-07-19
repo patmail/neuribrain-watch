@@ -73,6 +73,7 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 @media (max-width: 760px) { .danger-zone { grid-template-columns: 1fr; align-items: stretch; }.danger-zone > .command-button { width: 100%; justify-content: center; }.delete-confirmation { display: grid; }.delete-confirmation span { display: grid; grid-template-columns: 1fr; }.delete-confirmation .command-button { width: 100%; justify-content: center; } }
 @media (max-width: 760px) { .analysis-verdict, .analysis-report footer { display: grid; }.confidence { width: fit-content; }.analysis-grid, .analysis-conclusion { grid-template-columns: 1fr; }.analysis-report footer .command-button { width: 100%; justify-content: center; } }
 @media (max-width: 760px) { .analyst-panel > .panel-header { display: grid; grid-template-columns: 1fr; }.ip-analysis-command { width: 100%; } }
+@media (max-width: 760px) { .ip-event-tools { grid-template-columns: 1fr; } }
 @media (max-width: 390px) { .filters { grid-template-columns: 1fr; }.nature-filter, .search-field { grid-column: auto; }.metrics { grid-template-columns: 1fr 1fr; }.service-grid { grid-template-columns: 1fr; }.nav a span { font-size: 8px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 .nature-all {
@@ -120,6 +121,22 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .map-count-overlay { position: absolute; z-index: 4; top: 10px; right: 10px; background: rgba(234,240,255,.94); box-shadow: 0 1px 4px rgba(24,35,45,.12); }
 .home-metrics { margin-bottom: 12px; }
 .home-metrics .metric { min-height: 108px; box-shadow: 0 3px 12px rgba(22,34,45,.035); }
+.home-metrics .metric { position: relative; overflow: hidden; transition: border-color .35s ease, background-color .35s ease, box-shadow .35s ease; }
+.home-metrics .metric::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--green); opacity: .72; transition: background-color .35s ease, width .35s ease; }
+.home-metrics .metric.tone-good { border-color: #c9e3d7; background: linear-gradient(120deg, #fff 55%, rgba(228,245,237,.5)); }
+.home-metrics .metric.tone-good .metric-help { color: var(--green); }
+.home-metrics .metric.tone-warning { border-color: #e9ce99; background: linear-gradient(120deg, #fff 48%, rgba(255,242,216,.72)); box-shadow: 0 5px 18px rgba(169,93,0,.08); }
+.home-metrics .metric.tone-warning::before { width: 4px; background: var(--amber); }
+.home-metrics .metric.tone-warning .metric-help { color: var(--amber); }
+.home-metrics .metric.tone-critical { border-color: #e9bcbc; background: linear-gradient(120deg, #fff 45%, rgba(254,234,234,.76)); box-shadow: 0 5px 18px rgba(194,59,59,.09); }
+.home-metrics .metric.tone-critical::before { width: 4px; background: var(--red); }
+.home-metrics .metric.tone-critical .metric-help { color: var(--red); }
+.home-metrics .metric.metric-updated strong { animation: metric-data-pulse .8s ease; }
+@keyframes metric-data-pulse { 0% { color: inherit; transform: translateY(0); } 35% { color: var(--blue); transform: translateY(-1px); } 100% { color: inherit; transform: translateY(0); } }
+.ip-event-tools { display: grid; grid-template-columns: minmax(220px, 1fr) 230px; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: #f8fafb; }
+.ip-event-tools label > span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; font-weight: 750; text-transform: uppercase; }
+.ip-event-tools input, .ip-event-tools select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.ip-event-count { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 700; }
 .home-metrics + .map-panel .map-stage { height: clamp(490px, 62vh, 690px); }
 .traffic-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, .8fr); gap: 10px; }
 .ip-view-layout { display: grid; gap: 10px; }
