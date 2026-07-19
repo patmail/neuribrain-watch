@@ -75,6 +75,7 @@ test('la fiche IP place l analyse sous les indicateurs et filtre sa chronologie'
   assert.match(app, /id="ip-event-search"/);
   assert.match(app, /id="ip-event-sort"/);
   assert.match(app, /renderIpEvents/);
+  assert.match(app, /candidate\.querySelector\('table'\)/);
 });
 
 test('la demonstration actualise uniquement les donnees visibles en direct', () => {

@@ -487,7 +487,8 @@ async function openIp(ip) {
     const analystSection = content.querySelector('#analyst-panel')?.parentElement;
     const metricSection = content.querySelector('.ip-metrics');
     if (analystSection && metricSection) metricSection.after(analystSection);
-    const timelineBody = content.querySelector('.ip-detail-grid + .section-gap .panel-body');
+    const timelineBody = [...content.querySelectorAll('.section-gap .panel-body')]
+      .find((candidate) => candidate.querySelector('table'));
     if (timelineBody) {
       timelineBody.innerHTML = `<div class="ip-event-tools"><label><span>Filtrer les evenements</span><input id="ip-event-search" type="search" placeholder="Chemin, domaine, nature ou code"></label><label><span>Trier par</span><select id="ip-event-sort"><option value="occurred_at:desc">Date - plus recent</option><option value="occurred_at:asc">Date - plus ancien</option><option value="risk_score:desc">Risque - decroissant</option><option value="classification:asc">Nature - A-Z</option><option value="path:asc">Requete - A-Z</option><option value="status:asc">Code HTTP - croissant</option></select></label></div><div id="ip-event-results"></div>`;
       const renderIpEvents = () => {
