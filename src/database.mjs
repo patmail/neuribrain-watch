@@ -324,6 +324,9 @@ export function queryEvents(db, filters) {
   const params = [rangeStart(filters.range)];
   addClassificationFilter(filters, where, params);
   if (filters.host) { where.push('host = ?'); params.push(filters.host); }
+  if (filters.country) { where.push('country = ?'); params.push(filters.country); }
+  if (filters.from) { where.push('occurred_at >= ?'); params.push(filters.from); }
+  if (filters.to) { where.push('occurred_at < ?'); params.push(filters.to); }
   if (filters.search) {
     where.push(`(ip LIKE ? OR path LIKE ? OR user_agent LIKE ? OR bot_name LIKE ? OR
       COALESCE((SELECT label FROM ip_tags WHERE ip_tags.ip = events.ip), '') LIKE ?)`);

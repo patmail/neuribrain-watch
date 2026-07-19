@@ -69,6 +69,14 @@ test('les vues métier ouvrent un troisième niveau actionnable', () => {
   assert.match(app, /data-signal-ack-all/);
   assert.match(app, /acknowledgedSignals/);
   assert.match(app, /signal-help/);
+  assert.match(app, /function actionableSignalDisplay/);
+  assert.match(app, /non pris en compte/);
+  assert.match(app, /data-signal-item-open/);
+  assert.match(app, /Pourquoi WATCH l’a signalé/);
+  assert.match(app, /Journal des événements correspondants/);
+  assert.match(app, /function signalRecommendations/);
+  assert.match(app, /signalItemAcknowledged/);
+  assert.match(server, /numericTime\('from'\)/);
   for (const topic of ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins']) assert.match(app, new RegExp(`${topic}-`));
 });
 

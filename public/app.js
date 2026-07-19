@@ -9,7 +9,7 @@ function readAcknowledgedSignals() {
   try { return new Set(JSON.parse(localStorage.getItem(signalAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
   catch { return new Set(); }
 }
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', focus: '' };
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', activeSignalItem: '', signalSourceEvents: [], signalSourceLoading: false, focus: '' };
 const titles = {
   overview: ['WATCH Center', 'Veille intelligente'],
   traffic: ['Trafic', 'Charge et évolution des requêtes'],
@@ -515,12 +515,24 @@ const signalDefinitions = {
 };
 
 const topicSignals = {
-  traffic: ['traffic-rate', 'traffic-peak'], errors: ['errors-rate', 'errors-origins', 'errors-paths'],
-  latency: ['latency-p95', 'latency-p99', 'latency-slow'], threats: ['threats-active', 'threats-requests', 'threats-risk'],
-  automation: ['automation-share', 'automation-clients'], origins: ['origins-new']
+  traffic: ['traffic-rate', 'traffic-peak', 'traffic-volume', 'traffic-paths'],
+  errors: ['errors-rate', 'errors-origins', 'errors-paths', 'errors-success'],
+  latency: ['latency-p50', 'latency-p95', 'latency-p99', 'latency-slow'],
+  threats: ['threats-active', 'threats-requests', 'threats-risk', 'threats-paths'],
+  automation: ['automation-share', 'automation-robots', 'automation-clients', 'automation-agents'],
+  origins: ['origins-active', 'origins-new', 'origins-known', 'origins-countries']
 };
+const primaryTopicSignal = { traffic: 'traffic-peak', errors: 'errors-rate', latency: 'latency-p95', threats: 'threats-active', automation: 'automation-share', origins: 'origins-new' };
 
-function signalAckId(signal, item = 'all') { return `${state.range}|${signal}|${item}`; }
+function legacySignalAckId(signal, item = 'all') { return `${state.range}|${signal}|${item}`; }
+function signalAckId(signal, item = 'all') {
+  if (item === 'all') return legacySignalAckId(signal, item);
+  const topic = signalDefinitions[signal]?.[2] || signal;
+  return `${state.range}|${topic}|${item}`;
+}
+function signalItemAcknowledged(signal, item) {
+  return state.acknowledgedSignals.has(signalAckId(signal)) || state.acknowledgedSignals.has(signalAckId(signal, item)) || state.acknowledgedSignals.has(legacySignalAckId(signal, item));
+}
 function saveAcknowledgedSignals() {
   try { localStorage.setItem(signalAcknowledgementKey, JSON.stringify([...state.acknowledgedSignals])); } catch { /* La démo conserve l'acquittement en mémoire. */ }
 }
@@ -534,7 +546,8 @@ function signalInvestigation(signal, data) {
   const add = (...args) => items.push(signalItem(...args));
   if (signal === 'traffic-rate') {
     const delta = Number(s.previous_total || 0) ? (Number(s.total || 0) - Number(s.previous_total)) / Number(s.previous_total) : 0;
-    add('comparison', 'Variation par rapport à la période précédente', evolutionLabel(delta), tones.traffic, rateLabel(Number(s.total || 0) / Math.max(1, rangeDurationMs(state.range) / 60000)));
+    const deltaTone = Math.abs(delta) >= 1 ? 'critical' : Math.abs(delta) >= .4 ? 'warning' : 'good';
+    add('comparison', 'Variation par rapport à la période précédente', evolutionLabel(delta), deltaTone, rateLabel(Number(s.total || 0) / Math.max(1, rangeDurationMs(state.range) / 60000)));
     conclusion = 'La variation explique la couleur de la tuile. Vérifiez si elle correspond à une campagne, une panne ou un trafic automatisé.';
   } else if (signal === 'traffic-peak') {
     const values = timeline.map((row) => Number(row.total || 0)).sort((a, b) => a - b), median = values[Math.floor(values.length / 2)] || 1;
@@ -544,7 +557,7 @@ function signalInvestigation(signal, data) {
     }
     conclusion = 'Les intervalles sont classés par volume. Les événements bruts récents permettent de remonter vers les requêtes concernées.';
   } else if (signal === 'traffic-volume') add('volume', 'Volume total servi', `${number.format(s.total || 0)} requêtes ont transféré ${fmtBytes(s.bytes)}.`, 'good', fmtBytes(s.bytes));
-  else if (signal === 'traffic-paths') for (const row of (data.topPaths || []).slice(0, 8)) add(row.path, row.path, `${number.format(row.requests)} requêtes · ${number.format(row.failures)} échecs HTTP`, Number(row.risk) >= 70 ? 'warning' : 'good', number.format(row.requests));
+  else if (signal === 'traffic-paths') for (const row of (data.topPaths || []).slice(0, 8)) add(row.path, row.path, `${number.format(row.requests)} requêtes · ${number.format(row.failures)} réponses non réussies`, 'good', number.format(row.requests));
   else if (signal === 'errors-rate') { add('rate', 'Taux global de réponses 5xx', `${number.format(s.errors || 0)} erreurs sur ${number.format(s.total || 0)} requêtes`, tones.errors, percent(Number(s.errors || 0) / total)); events = data.recentErrors || []; }
   else if (signal === 'errors-origins') { add('origins', 'Visiteurs ou clients affectés', `${number.format(s.error_origins || 0)} origines distinctes ont reçu une réponse 5xx.`, tones.errors, number.format(s.error_origins || 0)); events = data.recentErrors || []; }
   else if (signal === 'errors-paths') { for (const row of [...(data.topPaths || [])].filter((row) => Number(row.server_errors) > 0).sort((a, b) => b.server_errors - a.server_errors).slice(0, 8)) add(row.path, row.path, `${number.format(row.server_errors)} erreurs serveur · moyenne ${number.format(row.avg_ms)} ms`, tones.errors, number.format(row.server_errors)); events = data.recentErrors || []; }
@@ -559,52 +572,165 @@ function signalInvestigation(signal, data) {
     conclusion = 'Les percentiles et chemins lents permettent de distinguer une lenteur générale d’un endpoint isolé.';
   } else if (signal.startsWith('threats-')) {
     events = data.recentThreats || [];
-    if (signal === 'threats-active' || signal === 'threats-risk') for (const row of (data.topIps || []).filter((row) => Number(row.scanners) > 0).slice(0, 8)) add(row.ip, row.label || row.ip, `${number.format(row.scanners)} requêtes suspectes · risque ${number.format(row.risk)}`, Number(row.risk) >= 70 ? 'critical' : 'warning', number.format(row.scanners));
+    if (signal === 'threats-active' || signal === 'threats-risk') for (const row of (data.topIps || []).filter((row) => Number(row.scanners) > 0)) add(row.ip, row.label || row.ip, `${number.format(row.scanners)} requêtes suspectes · risque ${number.format(row.risk)}`, Number(row.risk) >= 70 ? 'critical' : 'warning', number.format(row.scanners));
     else for (const row of [...(data.topPaths || [])].filter((row) => Number(row.threats) > 0).sort((a, b) => b.threats - a.threats).slice(0, 8)) add(row.path, row.path, `${number.format(row.threats)} tentatives observées`, tones.threats, number.format(row.threats));
     conclusion = 'Une prise en compte signifie que le signal a été examiné ; elle ne bloque pas automatiquement la source.';
   } else if (signal.startsWith('automation-')) {
     events = data.recentAutomation || [];
     if (signal === 'automation-share') add('share', 'Part automatisée globale', `${number.format(Number(s.robots || 0) + Number(s.automations || 0))} requêtes automatisées.`, tones.automation, percent((Number(s.robots || 0) + Number(s.automations || 0)) / total));
-    else for (const row of (data.topAgents || []).slice(0, 8)) add(row.agent, row.agent, `${number.format(row.requests)} requêtes depuis ${number.format(row.origins)} origine(s)`, signal === 'automation-clients' && tones.automation !== 'good' ? tones.automation : 'good', number.format(row.requests));
+    else {
+      const agents = (data.topAgents || []).filter((row) => signal === 'automation-robots' ? row.classification === 'robot' : signal === 'automation-clients' ? row.classification === 'automation' : true);
+      for (const row of agents.slice(0, 8)) add(row.agent, row.agent, `${number.format(row.requests)} requêtes depuis ${number.format(row.origins)} origine(s)`, signal === 'automation-clients' && tones.automation !== 'good' ? tones.automation : 'good', number.format(row.requests));
+    }
   } else if (signal.startsWith('origins-')) {
     if (signal === 'origins-new') add('new', 'Origines jamais vues auparavant', `${number.format(s.new_origins || 0)} nouvelles adresses parmi ${number.format(s.unique_ips || 0)} actives.`, tones.origins, number.format(s.new_origins || 0));
     else if (signal === 'origins-countries') for (const row of (data.topCountries || []).slice(0, 8)) add(row.country, countryName(row.country), `${number.format(row.requests)} requêtes · ${number.format(row.origins)} origines`, 'good', number.format(row.requests));
-    else for (const row of (data.topIps || []).slice(0, 8)) add(row.ip, row.label || row.ip, `${number.format(row.requests)} requêtes · ${locationName(row)}`, Number(row.risk) >= 70 ? 'warning' : 'good', number.format(row.requests));
+    else for (const row of (data.topIps || []).slice(0, 8)) add(row.ip, row.label || row.ip, `${number.format(row.requests)} requêtes · ${locationName(row)}`, 'good', number.format(row.requests));
   }
   if (!items.length) add('empty', 'Aucun élément à signaler', 'La période ne contient aucun détail correspondant.', 'good', 'RAS');
+  const alerts = items.filter((item) => item.severity !== 'good');
+  if (alerts.length && conclusion === 'Aucune anomalie prioritaire n’est détectée sur cet indicateur.') conclusion = `${alerts.length} élément${alerts.length > 1 ? 's dépassent' : ' dépasse'} le seuil défini pour cet indicateur. Ouvrez une ligne pour voir les preuves et les recommandations.`;
+  if (!alerts.length) conclusion = 'Aucun élément ne dépasse le seuil d’alerte défini pour cet indicateur sur la période observée.';
   return { signal, title, help, topic, conclusion, items, events };
 }
 
 function pendingSignalItems(signal, data) {
   if (state.acknowledgedSignals.has(signalAckId(signal))) return [];
-  return signalInvestigation(signal, data).items.filter((item) => item.severity !== 'good' && !state.acknowledgedSignals.has(signalAckId(signal, item.id)));
+  return signalInvestigation(signal, data).items.filter((item) => item.severity !== 'good' && !signalItemAcknowledged(signal, item.id));
 }
-function resolvedSignalTone(signal, baseTone, data) { return baseTone === 'good' || pendingSignalItems(signal, data).length ? baseTone : 'good'; }
+function signalTone(signal, data) {
+  const pending = pendingSignalItems(signal, data);
+  return pending.some((item) => item.severity === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
+}
+function resolvedSignalTone(signal, baseTone, data) { return signal ? signalTone(signal, data) : baseTone; }
+function actionableSignalDisplay(signal, observedValue, observedDetail, data) {
+  const dossier = signalInvestigation(signal, data);
+  const alertItems = dossier.items.filter((item) => item.severity !== 'good');
+  if (!alertItems.length) return { value: observedValue, detail: observedDetail, tone: 'good', actionable: false };
+  const pending = pendingSignalItems(signal, data);
+  return {
+    value: number.format(pending.length),
+    detail: pending.length ? `${pending.length} non pris en compte · valeur observée : ${observedValue}` : `Tout pris en compte · valeur observée : ${observedValue}`,
+    tone: signalTone(signal, data),
+    actionable: true
+  };
+}
 function metricTones(data) {
-  const tones = rawMetricTones(data);
-  for (const [topic, signals] of Object.entries(topicSignals)) {
-    if (tones[topic] !== 'good' && signals.every((signal) => pendingSignalItems(signal, data).length === 0)) tones[topic] = 'good';
+  return Object.fromEntries(Object.entries(primaryTopicSignal).map(([topic, signal]) => [topic, signalTone(signal, data)]));
+}
+
+function signalItemKind(item) {
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(item.id) || item.id.includes(':')) return 'ip';
+  if (item.id.startsWith('/')) return 'path';
+  if (/^\d{12,}$/.test(item.id)) return 'bucket';
+  if (/^[A-Z]{2}$/.test(item.id)) return 'country';
+  if (['comparison', 'rate', 'origins', 'success', 'p50', 'p95', 'p99', 'share', 'new', 'volume', 'empty'].includes(item.id)) return 'aggregate';
+  return 'agent';
+}
+
+function signalRecommendations(topic) {
+  const recommendations = {
+    traffic: ['Vérifier si la hausse correspond à une campagne, un déploiement ou un robot attendu.', 'Comparer les chemins et origines dominants avant d’ajuster la capacité ou le rate limiting.', 'Conserver l’intervalle comme référence si le pic est légitime.'],
+    errors: ['Corréler l’heure, le chemin et le code HTTP avec les journaux applicatifs.', 'Reproduire la requête sur un environnement de test avant toute correction.', 'Traiter d’abord le chemin qui concentre le plus d’utilisateurs touchés.'],
+    latency: ['Comparer p50, p95 et p99 pour distinguer une lenteur générale d’une longue traîne.', 'Tracer le chemin lent jusqu’à la base de données ou au service amont concerné.', 'Définir un seuil d’alerte propre à chaque route critique après correction.'],
+    threats: ['Contrôler les chemins demandés, la cadence et la récurrence de la source.', 'Vérifier qu’il ne s’agit pas d’un outil interne ou d’un contrôle autorisé.', 'N’appliquer blocage ou limitation qu’après validation ; le pays seul ne justifie jamais une action.'],
+    automation: ['Identifier le propriétaire attendu du User-Agent ou de la tâche planifiée.', 'Vérifier le respect de robots.txt et la cadence des appels.', 'Limiter uniquement les clients non autorisés ou disproportionnés.'],
+    origins: ['Comparer la source avec les zones et clients attendus.', 'Étiqueter les adresses connues pour accélérer les prochains diagnostics.', 'Ne pas conclure à une menace sur la seule base de la géolocalisation.']
+  };
+  return recommendations[topic] || ['Vérifier les événements associés avant toute action.', 'Documenter la décision de prise en compte.'];
+}
+
+function signalItemReason(dossier, item, events) {
+  const kind = signalItemKind(item);
+  const evidence = events.length ? `${number.format(events.length)} requête${events.length > 1 ? 's correspondantes sont' : ' correspondante est'} affichée${events.length > 1 ? 's' : ''} ci-dessous.` : 'Aucune requête brute n’est disponible dans la limite de détail, mais l’agrégat reste calculé sur toute la période.';
+  const reasons = {
+    threats: kind === 'ip' ? `Cette origine est signalée car elle a visé des chemins sensibles ou présenté une signature de scanner. ${item.detail}` : `Ce chemin concentre des tentatives considérées comme suspectes. ${item.detail}`,
+    errors: `Les réponses associées se terminent par un code HTTP 5xx, ce qui indique une défaillance côté serveur. ${item.detail}`,
+    latency: `La durée observée dépasse le seuil de confort ou d’alerte configuré pour WATCH. ${item.detail}`,
+    traffic: `Le volume ou la variation s’écarte du niveau habituel de la période de comparaison. ${item.detail}`,
+    automation: `La signature déclarative et la cadence correspondent à un robot ou à un client technique. ${item.detail}`,
+    origins: `Cette origine est nouvelle ou mérite d’être contextualisée dans l’historique disponible. ${item.detail}`
+  };
+  return `${reasons[dossier.topic] || item.detail} ${evidence}`;
+}
+
+function filterSignalEvents(dossier, item, events) {
+  const kind = signalItemKind(item), bucket = Number(item.id);
+  if (kind === 'ip') return events.filter((event) => event.ip === item.id);
+  if (kind === 'path') return events.filter((event) => event.path === item.id);
+  if (kind === 'bucket') return events.filter((event) => Number(event.occurred_at) >= bucket && Number(event.occurred_at) < bucket + Number(state.dashboard?.bucketMs || 0));
+  if (kind === 'country') return events.filter((event) => event.country === item.id);
+  if (kind === 'agent') return events.filter((event) => event.bot_name === item.id || String(event.user_agent || '').includes(item.id));
+  if (dossier.topic === 'latency') return events.filter((event) => Number(event.request_ms) >= 1000);
+  return events;
+}
+
+function signalEventQuery(dossier, item) {
+  const params = new URLSearchParams({ range: state.range, limit: '200' });
+  const kind = signalItemKind(item);
+  if (kind === 'ip' || kind === 'path' || kind === 'agent') params.set('search', item.id);
+  if (kind === 'country') params.set('country', item.id);
+  if (kind === 'bucket') {
+    params.set('from', item.id);
+    params.set('to', String(Number(item.id) + Number(state.dashboard?.bucketMs || 0)));
   }
-  return tones;
+  if (dossier.topic === 'threats') params.append('classification', 'scanner');
+  if (dossier.topic === 'errors') params.append('classification', 'error');
+  if (dossier.topic === 'automation') { params.append('classification', 'robot'); params.append('classification', 'automation'); }
+  if (dossier.topic === 'latency') { params.set('sort', 'request_ms'); params.set('order', 'desc'); }
+  return params;
+}
+
+async function openSignalSource(itemId) {
+  const dossier = signalInvestigation(state.activeSignal, state.dashboard);
+  const item = dossier.items.find((candidate) => candidate.id === itemId);
+  if (!item) return;
+  state.activeSignalItem = itemId;
+  state.signalSourceLoading = true;
+  state.signalSourceEvents = [];
+  renderSignalSourceDetail();
+  try {
+    const result = await api(`/api/events?${signalEventQuery(dossier, item)}`);
+    if (state.activeSignalItem !== itemId) return;
+    state.signalSourceEvents = filterSignalEvents(dossier, item, result.events || []);
+  } catch (error) {
+    state.signalSourceEvents = [];
+  } finally {
+    if (state.activeSignalItem === itemId) { state.signalSourceLoading = false; renderSignalSourceDetail(); }
+  }
+}
+
+function renderSignalSourceDetail() {
+  const dossier = signalInvestigation(state.activeSignal, state.dashboard);
+  const item = dossier.items.find((candidate) => candidate.id === state.activeSignalItem);
+  if (!item) { state.activeSignalItem = ''; renderSignalInvestigation(state.activeSignal); return; }
+  const acknowledged = signalItemAcknowledged(state.activeSignal, item.id);
+  const recommendations = signalRecommendations(dossier.topic).map((recommendation) => `<li>${esc(recommendation)}</li>`).join('');
+  const journal = state.signalSourceLoading ? '<div class="loading compact">Recherche des requêtes correspondantes…</div>' : state.signalSourceEvents.length ? eventRows(state.signalSourceEvents, false, false) : '<div class="empty compact">Aucune requête brute correspondante dans la limite de 200 lignes. L’agrégat ci-dessus reste calculé sur toute la période.</div>';
+  document.querySelector('#signal-dialog-title').textContent = item.title;
+  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><button type="button" data-signal-back>${esc(dossier.title)}</button><i data-lucide="chevron-right"></i><strong>Source du problème</strong></nav><button class="report-back" type="button" data-signal-back><i data-lucide="arrow-left"></i>Retour au diagnostic</button><section class="source-diagnosis tone-${item.severity}"><div class="source-diagnosis-head"><span class="investigation-status"><i data-lucide="${item.severity === 'critical' ? 'octagon-alert' : item.severity === 'warning' ? 'triangle-alert' : 'circle-check'}"></i></span><div><span>Pourquoi WATCH l’a signalé</span><h3>${esc(item.title)}</h3><p>${esc(signalItemReason(dossier, item, state.signalSourceEvents))}</p></div><b>${esc(item.value)}</b></div><div class="source-recommendations"><h4><i data-lucide="list-checks"></i>Recommandations</h4><ol>${recommendations}</ol></div></section><section class="source-journal"><header><div><span>Preuves techniques</span><h3>Journal des événements correspondants</h3><p>${state.signalSourceLoading ? 'Recherche en cours…' : `${number.format(state.signalSourceEvents.length)} ligne${state.signalSourceEvents.length > 1 ? 's' : ''} trouvée${state.signalSourceEvents.length > 1 ? 's' : ''} · limité à 200`}</p></div>${item.severity !== 'good' && !acknowledged ? `<button class="command-button primary" type="button" data-signal-ack-item="${esc(item.id)}"><i data-lucide="check"></i>Prendre en compte</button>` : `<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>${acknowledged ? 'Pris en compte' : 'Indicateur normal'}</span>`}</header>${journal}</section>`;
+  activateIcons();
 }
 
 function renderSignalInvestigation(signal) {
   const dossier = signalInvestigation(signal, state.dashboard);
   const pending = pendingSignalItems(signal, state.dashboard);
+  const alertItems = dossier.items.filter((item) => item.severity !== 'good');
   const severity = pending.some((item) => item.severity === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
   const rows = dossier.items.map((item) => {
-    const acknowledged = state.acknowledgedSignals.has(signalAckId(signal)) || state.acknowledgedSignals.has(signalAckId(signal, item.id));
-    return `<article class="investigation-row tone-${item.severity} ${acknowledged ? 'acknowledged' : ''}"><span class="investigation-status"><i data-lucide="${item.severity === 'critical' ? 'octagon-alert' : item.severity === 'warning' ? 'triangle-alert' : 'circle-check'}"></i></span><div><strong>${esc(item.title)}</strong><small>${esc(item.detail)}</small></div><b>${esc(item.value)}</b>${item.severity === 'good' || acknowledged ? `<span class="investigation-acknowledged"><i data-lucide="check"></i>${acknowledged ? 'Pris en compte' : 'Normal'}</span>` : `<button class="command-button" type="button" data-signal-ack-item="${esc(item.id)}"><i data-lucide="check"></i>Prendre en compte</button>`}</article>`;
+    const acknowledged = signalItemAcknowledged(signal, item.id);
+    return `<article class="investigation-row investigation-row-link tone-${item.severity} ${acknowledged ? 'acknowledged' : ''}" role="button" tabindex="0" data-signal-item-open="${esc(item.id)}" aria-label="${esc(item.title)}, ouvrir les preuves et recommandations"><span class="investigation-status"><i data-lucide="${item.severity === 'critical' ? 'octagon-alert' : item.severity === 'warning' ? 'triangle-alert' : 'circle-check'}"></i></span><div><strong>${esc(item.title)}</strong><small>${esc(item.detail)}</small></div><b>${esc(item.value)}</b>${item.severity === 'good' || acknowledged ? `<span class="investigation-acknowledged"><i data-lucide="${acknowledged ? 'check' : 'search'}"></i>${acknowledged ? 'Pris en compte' : 'Voir les preuves'}</span>` : `<button class="command-button" type="button" data-signal-ack-item="${esc(item.id)}"><i data-lucide="check"></i>Prendre en compte</button>`}<i class="investigation-open" data-lucide="chevron-right"></i></article>`;
   }).join('');
-  const events = dossier.events?.length ? `<details class="investigation-evidence"><summary>Voir les requêtes associées (${number.format(dossier.events.length)}) <i data-lucide="chevron-down"></i></summary>${eventRows(dossier.events.slice(0, 30), false, false)}</details>` : '';
+  const summaryTitle = pending.length ? `${pending.length} élément${pending.length > 1 ? 's' : ''} à examiner` : alertItems.length ? 'Toutes les alertes sont prises en compte' : 'Aucun élément à examiner';
+  const summaryText = pending.length ? dossier.conclusion : alertItems.length ? 'Les éléments détectés ont été examinés. La mesure observée reste disponible dans le dossier.' : dossier.conclusion;
   document.querySelector('#signal-dialog-title').textContent = dossier.title;
-  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><strong>${esc(dossier.title)}</strong></nav><section class="investigation-summary tone-${severity}"><i data-lucide="${severity === 'good' ? 'shield-check' : 'shield-alert'}"></i><div><strong>${pending.length ? `${pending.length} élément${pending.length > 1 ? 's' : ''} à examiner` : 'Indicateur pris en compte'}</strong><p>${esc(dossier.conclusion)}</p></div></section><div class="investigation-list">${rows}</div>${events}<footer class="investigation-actions"><span>Période analysée : ${esc(rangeLabel(state.range))}</span>${pending.length ? `<button class="command-button primary" type="button" data-signal-ack-all><i data-lucide="check-check"></i>Tout prendre en compte</button>` : '<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>Aucune alerte en attente</span>'}</footer>`;
+  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><strong>${esc(dossier.title)}</strong></nav><section class="investigation-summary tone-${severity}"><i data-lucide="${severity === 'good' ? 'shield-check' : 'shield-alert'}"></i><div><strong>${esc(summaryTitle)}</strong><p>${esc(summaryText)}</p></div></section><p class="investigation-instruction"><i data-lucide="mouse-pointer-click"></i>Cliquez une ligne pour comprendre sa détection, consulter son journal et voir les recommandations.</p><div class="investigation-list">${rows}</div><footer class="investigation-actions"><span>Période analysée : ${esc(rangeLabel(state.range))}</span>${pending.length ? `<button class="command-button primary" type="button" data-signal-ack-all><i data-lucide="check-check"></i>Tout prendre en compte</button>` : '<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>Aucune alerte en attente</span>'}</footer>`;
   activateIcons();
 }
 
 function refreshSignalSurfaces() {
   if (state.dashboard && ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'].includes(state.view)) view.innerHTML = renderSubjectView(state.view, state.dashboard);
-  if (state.activeSignal && document.querySelector('#signal-dialog')?.open) renderSignalInvestigation(state.activeSignal);
+  if (state.activeSignal && document.querySelector('#signal-dialog')?.open) state.activeSignalItem ? renderSignalSourceDetail() : renderSignalInvestigation(state.activeSignal);
   activateIcons();
 }
 
@@ -619,17 +745,32 @@ function evolutionLabel(delta) {
   return `${direction}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(delta * 100)} % vs période précédente`;
 }
 
+function homeMetricValues(data) {
+  const s = data.summary, signals = dashboardSignals(data);
+  const observed = {
+    traffic: [rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta)],
+    errors: [percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`],
+    latency: [`${number.format(s.p95_ms || 0)} ms`, `Moyenne ${number.format(s.avg_ms || 0)} ms`],
+    threats: [number.format(s.threat_ips || 0), `${number.format(s.scanners)} requêtes liées`],
+    automation: [percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`],
+    origins: [number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`]
+  };
+  return Object.fromEntries(Object.entries(observed).map(([topic, [value, detail]]) => {
+    const display = actionableSignalDisplay(primaryTopicSignal[topic], value, detail, data);
+    return [topic, [display.value, display.detail]];
+  }));
+}
+
 function homeMetrics(data) {
-  const s = data.summary;
-  const signals = dashboardSignals(data);
+  const values = homeMetricValues(data);
   state.metricTones = metricTones(data);
   return `<section class="metrics metrics-compact home-metrics">
-    ${metric('Trafic', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), icons.traffic, '', 'Débit HTTP moyen sur la période. La comparaison révèle immédiatement une hausse ou une chute inhabituelle.', 'traffic')}
-    ${metric('Taux d’erreur', percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`, icons.errors, '', 'Part des requêtes terminées par une erreur serveur. Un taux est plus parlant qu’un nombre brut lorsque le trafic varie.', 'errors')}
-    ${metric('Latence p95', `${number.format(s.p95_ms || 0)} ms`, `Moyenne ${number.format(s.avg_ms || 0)} ms`, icons.latency, '', '95 % des requêtes sont traitées en dessous de cette durée. Cet indicateur révèle les lenteurs que la moyenne peut masquer.', 'latency')}
-    ${metric('Menaces actives', number.format(s.threat_ips || 0), `${number.format(s.scanners)} requêtes liées`, icons.threats, '', 'Nombre d’origines distinctes ayant visé des chemins sensibles ou présenté un comportement de scanner.', 'threats')}
-    ${metric('Trafic automatisé', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, icons.automation, '', 'Part cumulée des robots connus et des clients techniques automatisés dans le trafic observé.', 'automation')}
-    ${metric('Nouvelles origines', number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`, icons.origins, '', 'Adresses IP observées pour la première fois dans l’historique actuellement disponible.', 'origins')}
+    ${metric('Trafic', ...values.traffic, icons.traffic, '', 'Débit HTTP moyen sur la période. La comparaison révèle immédiatement une hausse ou une chute inhabituelle.', 'traffic')}
+    ${metric('Taux d’erreur', ...values.errors, icons.errors, '', 'Part des requêtes terminées par une erreur serveur. Un taux est plus parlant qu’un nombre brut lorsque le trafic varie.', 'errors')}
+    ${metric('Latence p95', ...values.latency, icons.latency, '', '95 % des requêtes sont traitées en dessous de cette durée. Cet indicateur révèle les lenteurs que la moyenne peut masquer.', 'latency')}
+    ${metric('Menaces actives', ...values.threats, icons.threats, '', 'Nombre d’origines distinctes ayant visé des chemins sensibles ou présenté un comportement de scanner.', 'threats')}
+    ${metric('Trafic automatisé', ...values.automation, icons.automation, '', 'Part cumulée des robots connus et des clients techniques automatisés dans le trafic observé.', 'automation')}
+    ${metric('Nouvelles origines', ...values.origins, icons.origins, '', 'Adresses IP observées pour la première fois dans l’historique actuellement disponible.', 'origins')}
   </section>`;
 }
 
@@ -642,9 +783,10 @@ function overview(data, showMap = true, catalog = null) {
 function insightCard(icon, title, value, detail, tone = 'good', signal = '') {
   const definition = signalDefinitions[signal];
   const help = definition?.[1] || detail;
-  const resolvedTone = signal ? resolvedSignalTone(signal, tone, state.dashboard) : tone;
+  const display = signal ? actionableSignalDisplay(signal, value, detail, state.dashboard) : { value, detail, tone };
+  const resolvedTone = signal ? display.tone : tone;
   const navigation = signal ? `role="button" tabindex="0" data-signal-open="${esc(signal)}" aria-label="${esc(title)}, ouvrir le dossier détaillé"` : '';
-  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
+  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)}</span><strong>${esc(display.value)}</strong><small>${esc(display.detail)}</small></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
 function periodNavigator() {
@@ -1048,20 +1190,12 @@ async function refreshLiveData() {
       view.innerHTML = renderSubjectView(state.view, dashboard);
       if (detailWasOpen) view.querySelector('.subject-events')?.setAttribute('open', '');
       activateIcons();
-      if (state.activeSignal && document.querySelector('#signal-dialog')?.open) renderSignalInvestigation(state.activeSignal);
+      if (state.activeSignal && document.querySelector('#signal-dialog')?.open) state.activeSignalItem ? renderSignalSourceDetail() : renderSignalInvestigation(state.activeSignal);
       document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
       return;
     }
-    const s = dashboard.summary, tones = metricTones(dashboard);
-    const signals = dashboardSignals(dashboard);
-    const values = {
-      traffic: [rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta)],
-      errors: [percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`],
-      latency: [`${number.format(s.p95_ms || 0)} ms`, `Moyenne ${number.format(s.avg_ms || 0)} ms`],
-      threats: [number.format(s.threat_ips || 0), `${number.format(s.scanners)} requêtes liées`],
-      automation: [percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`],
-      origins: [number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`]
-    };
+    const tones = metricTones(dashboard);
+    const values = homeMetricValues(dashboard);
     for (const [key, [value, detail]] of Object.entries(values)) {
       const card = document.querySelector(`[data-metric="${key}"]`);
       if (!card) continue;
@@ -1184,7 +1318,7 @@ document.querySelector('#ai-reports').addEventListener('click', async () => {
 });
 document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
 document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
-document.querySelector('#signal-dialog-close').addEventListener('click', () => document.querySelector('#signal-dialog').close());
+document.querySelector('#signal-dialog-close').addEventListener('click', () => { document.querySelector('#signal-dialog').close(); state.activeSignalItem = ''; });
 document.querySelector('#period-close').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-cancel').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-value').addEventListener('input', refreshPeriodEditor);
@@ -1206,6 +1340,8 @@ document.addEventListener('click', (event) => {
   const signalOpen = event.target.closest('[data-signal-open]');
   if (signalOpen && !event.target.closest('.signal-help')) {
     state.activeSignal = signalOpen.dataset.signalOpen;
+    state.activeSignalItem = '';
+    state.signalSourceEvents = [];
     renderSignalInvestigation(state.activeSignal);
     const dialog = document.querySelector('#signal-dialog');
     if (!dialog.open) dialog.showModal();
@@ -1219,9 +1355,21 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (event.target.closest('[data-signal-ack-all]') && state.activeSignal) {
+    for (const item of pendingSignalItems(state.activeSignal, state.dashboard)) state.acknowledgedSignals.add(signalAckId(state.activeSignal, item.id));
     state.acknowledgedSignals.add(signalAckId(state.activeSignal));
     saveAcknowledgedSignals();
     refreshSignalSurfaces();
+    return;
+  }
+  const signalItemOpen = event.target.closest('[data-signal-item-open]');
+  if (signalItemOpen && !event.target.closest('[data-signal-ack-item]')) {
+    openSignalSource(signalItemOpen.dataset.signalItemOpen);
+    return;
+  }
+  if (event.target.closest('[data-signal-back]')) {
+    state.activeSignalItem = '';
+    state.signalSourceEvents = [];
+    renderSignalInvestigation(state.activeSignal);
     return;
   }
   if (event.target.closest('#map-count')) {
@@ -1322,9 +1470,16 @@ document.addEventListener('keydown', (event) => {
   if (signalLink && ['Enter', ' '].includes(event.key)) {
     event.preventDefault();
     state.activeSignal = signalLink.dataset.signalOpen;
+    state.activeSignalItem = '';
     renderSignalInvestigation(state.activeSignal);
     const dialog = document.querySelector('#signal-dialog');
     if (!dialog.open) dialog.showModal();
+    return;
+  }
+  const signalItem = event.target.matches?.('[data-signal-item-open]') ? event.target : null;
+  if (signalItem && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    openSignalSource(signalItem.dataset.signalItemOpen);
     return;
   }
   const metricLink = event.target.matches?.('[data-metric-view]') ? event.target : null;

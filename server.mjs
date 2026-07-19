@@ -80,12 +80,19 @@ function filters(url) {
   const eventSorts = new Set(['occurred_at', 'host', 'classification', 'ip', 'user_agent', 'path', 'status', 'request_ms', 'risk_score']);
   const requestedSort = url.searchParams.get('sort') || '';
   const requestedOrder = url.searchParams.get('order') || '';
+  const numericTime = (name) => {
+    const value = Number(url.searchParams.get(name));
+    return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  };
   return {
     range,
     classifications,
     classification: classifications[0] || '',
     host: (url.searchParams.get('host') || '').slice(0, 160),
     search: (url.searchParams.get('search') || '').slice(0, 100),
+    country: /^[A-Z]{2}$/.test(url.searchParams.get('country') || '') ? url.searchParams.get('country') : '',
+    from: numericTime('from'),
+    to: numericTime('to'),
     sort: eventSorts.has(requestedSort) ? requestedSort : 'occurred_at',
     order: requestedOrder === 'asc' ? 'asc' : 'desc',
     limit: url.searchParams.get('limit')
