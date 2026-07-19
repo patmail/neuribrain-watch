@@ -98,6 +98,17 @@ test('chaque indicateur expose une explication au survol et au clavier', () => {
   assert.match(app, /tabindex="0"/);
 });
 
+test('les indicateurs d accueil utilisent des signaux actionnables et ouvrent leur détail', () => {
+  for (const label of ['Trafic', 'Taux d’erreur', 'Latence p95', 'Menaces actives', 'Trafic automatisé', 'Nouvelles origines']) {
+    assert.match(app, new RegExp(label));
+  }
+  assert.match(app, /data-metric-focus/);
+  assert.match(app, /previous_total/);
+  assert.match(app, /p95_ms/);
+  assert.match(app, /automationView/);
+  assert.match(app, /threatsView/);
+});
+
 test('la fiche IP place l analyse sous les indicateurs et filtre sa chronologie', () => {
   assert.match(app, /metricSection\.after\(analystSection\)/);
   assert.match(app, /id="ip-event-search"/);

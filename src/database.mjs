@@ -213,7 +213,10 @@ function addClassificationFilter(filters, where, params) {
 }
 
 export function queryDashboard(db, filters) {
-  const start = rangeStart(filters.range);
+  const duration = rangeDuration(filters.range);
+  const now = Date.now();
+  const start = now - duration;
+  const previousStart = start - duration;
   const bucketMs = timelineBucket(filters.range);
   const where = ['occurred_at >= ?'];
   const params = [start];
@@ -222,8 +225,25 @@ export function queryDashboard(db, filters) {
   const clause = where.join(' AND ');
   const summary = db.prepare(`SELECT COUNT(*) total, COUNT(DISTINCT ip) unique_ips,
     SUM(classification = 'robot') robots, SUM(classification = 'scanner') scanners,
+    COUNT(DISTINCT CASE WHEN classification = 'scanner' THEN ip END) threat_ips,
+    SUM(classification = 'automation') automations,
     SUM(status >= 500) errors, ROUND(AVG(request_ms)) avg_ms,
     COALESCE(SUM(bytes), 0) bytes FROM events WHERE ${clause}`).get(...params);
+  const percentileIndex = Math.max(0, Math.ceil(Number(summary.total || 0) * 0.95) - 1);
+  summary.p95_ms = Number(summary.total || 0)
+    ? Number(db.prepare(`SELECT request_ms FROM events WHERE ${clause} ORDER BY request_ms LIMIT 1 OFFSET ?`).get(...params, percentileIndex)?.request_ms || 0)
+    : 0;
+  const previousWhere = ['occurred_at >= ?', 'occurred_at < ?'];
+  const previousParams = [previousStart, start];
+  if (filters.host) { previousWhere.push('host = ?'); previousParams.push(filters.host); }
+  addClassificationFilter(filters, previousWhere, previousParams);
+  summary.previous_total = Number(db.prepare(`SELECT COUNT(*) total FROM events WHERE ${previousWhere.join(' AND ')}`).get(...previousParams)?.total || 0);
+  summary.new_origins = Number(db.prepare(`WITH current_ips AS (
+      SELECT DISTINCT ip FROM events WHERE ${clause}
+    ), first_seen AS (
+      SELECT events.ip, MIN(events.occurred_at) first_seen FROM events
+      INNER JOIN current_ips ON current_ips.ip = events.ip GROUP BY events.ip
+    ) SELECT COUNT(*) count FROM first_seen WHERE first_seen >= ?`).get(...params, start)?.count || 0);
   const timeline = db.prepare(`SELECT CAST(occurred_at / ? AS INTEGER) * ? bucket, COUNT(*) total,
     SUM(classification = 'unknown') humans, SUM(classification = 'robot') robots,
     SUM(classification = 'scanner') scanners, SUM(classification = 'automation') automations,

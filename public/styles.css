@@ -180,6 +180,24 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 }
 .traffic-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, .8fr); gap: 10px; }
 .ip-view-layout { display: grid; gap: 10px; }
+.detail-signals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.signal-card { min-height: 96px; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 10px; padding: 13px; border: 1px solid #c9e3d7; border-left: 4px solid var(--green); border-radius: var(--radius); background: linear-gradient(125deg, #fff 55%, rgba(228,245,237,.44)); }
+.signal-card > svg { width: 22px; height: 22px; padding: 6px; box-sizing: content-box; border-radius: 8px; color: var(--green); background: var(--green-soft); }
+.signal-card span, .signal-card strong, .signal-card small { display: block; }
+.signal-card span { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.signal-card strong { margin-top: 6px; font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
+.signal-card small { margin-top: 6px; color: var(--muted); font-size: 10px; line-height: 1.35; }
+.signal-card.tone-warning { border-color: #e9ce99; border-left-color: var(--amber); background: linear-gradient(125deg, #fff 50%, rgba(255,242,216,.65)); }
+.signal-card.tone-warning > svg { color: var(--amber); background: var(--amber-soft); }
+.signal-card.tone-critical { border-color: #e9bcbc; border-left-color: var(--red); background: linear-gradient(125deg, #fff 48%, rgba(254,234,234,.68)); }
+.signal-card.tone-critical > svg { color: var(--red); background: var(--red-soft); }
+.reliability-summary { display: grid; gap: 10px; padding: 14px; }
+.reliability-summary > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.reliability-summary > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.reliability-summary span { color: var(--muted); font-size: 11px; }
+.reliability-summary strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.detail-focus-active { animation: detail-focus 1.4s ease; scroll-margin-top: 16px; }
+@keyframes detail-focus { 0%, 35% { filter: drop-shadow(0 0 7px rgba(36,99,235,.26)); } 100% { filter: none; } }
 .history-dialog { width: min(1180px, calc(100% - 28px)); }
 .report-dialog { width: min(720px, calc(100% - 28px)); }
 .report-content { padding: 16px; }
@@ -227,6 +245,7 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
   .ai-prompt-preview { grid-template-columns: 38px 1fr auto; }
   .ai-prompt-input { grid-column: 2 / -1; }
   .traffic-layout { grid-template-columns: 1fr; }
+  .detail-signals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1400px) {
   .map-filter-slot .filters { grid-template-columns: 140px 180px minmax(360px, 1fr); }
@@ -247,6 +266,10 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
   .report-row { grid-template-columns: 34px minmax(0, 1fr) 18px; }.report-row-meta, .report-row-status { display: none; }.report-detail-head { grid-template-columns: 34px minmax(0, 1fr); }.report-detail-head > .report-row-status { display: none; }.report-detail-grid { grid-template-columns: 1fr; }.report-detail footer { align-items: stretch; flex-direction: column; }.report-detail footer .command-button { justify-content: center; }
   .country-row { grid-template-columns: 20px 34px minmax(100px, 1fr) 62px; }.country-track { display: none; }
   .period-form { grid-template-columns: 1fr; }.period-preview, .period-form footer { grid-column: auto; }
+  .detail-signals { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .signal-card { min-height: 90px; grid-template-columns: 28px minmax(0, 1fr); padding: 10px; }
+  .signal-card > svg { width: 18px; height: 18px; padding: 5px; }
+  .signal-card strong { font-size: 18px; }
 }
 @media (max-width: 390px) {
   .map-filter-slot .filters { grid-template-columns: 1fr; }

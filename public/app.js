@@ -4,10 +4,10 @@ function readAcknowledgedReports() {
   try { return new Set(JSON.parse(localStorage.getItem(reportAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
   catch { return new Set(); }
 }
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports() };
-const titles = { overview: ['WATCH Center', 'Veille intelligente'], traffic: ['Trafic', 'Volumes et performances'], ips: ['Adresses IP', 'Origines et niveaux de risque'], robots: ['Robots', 'Crawlers et automatisations'], events: ['Evenements', 'Journal filtre'], system: ['Systeme', 'Sante du VPS'] };
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), focus: '' };
+const titles = { overview: ['WATCH Center', 'Veille intelligente'], traffic: ['Trafic', 'Débit, fiabilité et rapidité'], ips: ['Origines', 'Nouvelles sources et comportements'], robots: ['Automatisation', 'Robots, crawlers et clients techniques'], events: ['Événements', 'Menaces et journal d’activité'], system: ['Système', 'Capacité et disponibilité du VPS'] };
 const labels = { human: 'Humain', unknown: 'Humain', robot: 'Robot', scanner: 'Suspect', automation: 'Automatisation', error: 'Erreur' };
-const icons = { total: 'activity', ips: 'network', robot: 'bot', scanner: 'shield-alert', error: 'triangle-alert', latency: 'timer' };
+const icons = { traffic: 'activity', origins: 'network', automation: 'bot', threats: 'shield-alert', errors: 'triangle-alert', latency: 'timer' };
 const view = document.querySelector('#view');
 const number = new Intl.NumberFormat('fr-FR');
 const bytes = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -102,12 +102,14 @@ function activateIcons() {
 }
 
 function metric(label, value, detail, icon, tone = '', help = detail, key = '') {
-  const keys = { Requetes: 'total', 'IP distinctes': 'ips', Robots: 'robot', Suspects: 'scanner', 'Erreurs serveur': 'error', 'Temps moyen': 'latency' };
-  const targets = { total: ['traffic', ''], ips: ['ips', ''], robot: ['robots', 'robot'], scanner: ['events', 'scanner'], error: ['events', 'error'], latency: ['traffic', ''] };
-  const metricKey = key || (state.renderingHome ? keys[label] : '');
+  const targets = {
+    traffic: ['traffic', '', 'traffic'], origins: ['ips', '', 'origins'], automation: ['robots', '', 'automation'],
+    threats: ['events', 'scanner', 'threats'], errors: ['traffic', '', 'errors'], latency: ['traffic', '', 'latency']
+  };
+  const metricKey = key;
   const metricTone = tone || (metricKey ? state.metricTones?.[metricKey] : '');
   const target = metricKey ? targets[metricKey] : null;
-  const navigation = target ? `role="button" tabindex="0" data-metric-view="${target[0]}" ${target[1] ? `data-metric-classification="${target[1]}"` : ''} aria-label="${esc(label)}, ouvrir le detail"` : '';
+  const navigation = target ? `role="button" tabindex="0" data-metric-view="${target[0]}" ${target[1] ? `data-metric-classification="${target[1]}"` : ''} data-metric-focus="${target[2]}" aria-label="${esc(label)}, ouvrir le détail"` : '';
   return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small>${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
@@ -117,13 +119,14 @@ function metricTones(data) {
   const sorted = [...totals].sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
   const peakRatio = median ? Math.max(...totals) / median : 1;
   const ratio = (value) => Number(value || 0) / Math.max(1, Number(s.total || 0));
+  const trafficDelta = Number(s.previous_total || 0) ? (Number(s.total || 0) - Number(s.previous_total)) / Number(s.previous_total) : 0;
   return {
-    total: peakRatio >= 4 ? 'critical' : peakRatio >= 2 ? 'warning' : 'good',
-    ips: Number(s.unique_ips) > 5000 ? 'warning' : 'good',
-    robot: ratio(s.robots) >= .65 ? 'critical' : ratio(s.robots) >= .35 ? 'warning' : 'good',
-    scanner: ratio(s.scanners) >= .12 ? 'critical' : ratio(s.scanners) >= .03 ? 'warning' : 'good',
-    error: ratio(s.errors) >= .05 ? 'critical' : ratio(s.errors) >= .01 ? 'warning' : 'good',
-    latency: Number(s.avg_ms || 0) >= 1000 ? 'critical' : Number(s.avg_ms || 0) >= 500 ? 'warning' : 'good'
+    traffic: peakRatio >= 4 || Math.abs(trafficDelta) >= 1 ? 'critical' : peakRatio >= 2 || Math.abs(trafficDelta) >= .4 ? 'warning' : 'good',
+    origins: Number(s.new_origins || 0) >= Math.max(20, Number(s.unique_ips || 0) * .35) ? 'warning' : 'good',
+    automation: ratio(Number(s.robots || 0) + Number(s.automations || 0)) >= .65 ? 'critical' : ratio(Number(s.robots || 0) + Number(s.automations || 0)) >= .35 ? 'warning' : 'good',
+    threats: ratio(s.scanners) >= .12 ? 'critical' : ratio(s.scanners) >= .03 ? 'warning' : 'good',
+    errors: ratio(s.errors) >= .05 ? 'critical' : ratio(s.errors) >= .01 ? 'warning' : 'good',
+    latency: Number(s.p95_ms || 0) >= 1500 ? 'critical' : Number(s.p95_ms || 0) >= 700 ? 'warning' : 'good'
   };
 }
 
@@ -430,17 +433,75 @@ function refreshReportViews() {
   activateIcons();
 }
 
-function overview(data, showMap = true, catalog = null) {
+function percent(value, digits = 1) {
+  return new Intl.NumberFormat('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(value || 0) * 100) + ' %';
+}
+
+function dashboardSignals(data) {
   const s = data.summary;
+  const total = Math.max(1, Number(s.total || 0));
+  const durationMinutes = Math.max(1, rangeDurationMs(state.range) / 60000);
+  const requestRate = Number(s.total || 0) / durationMinutes;
+  const previousTotal = Number(s.previous_total || 0);
+  const trafficDelta = previousTotal ? (Number(s.total || 0) - previousTotal) / previousTotal : null;
+  const automationTotal = Number(s.robots || 0) + Number(s.automations || 0);
+  return {
+    requestRate,
+    trafficDelta,
+    errorRate: Number(s.errors || 0) / total,
+    automationTotal,
+    automationRate: automationTotal / total,
+    threatRate: Number(s.scanners || 0) / total
+  };
+}
+
+function rateLabel(value) {
+  if (value >= 100) return `${number.format(Math.round(value))} req/min`;
+  return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: value < 1 ? 2 : 1 }).format(value)} req/min`;
+}
+
+function evolutionLabel(delta) {
+  if (delta === null) return 'Première période comparable';
+  const direction = delta > 0 ? '+' : '';
+  return `${direction}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(delta * 100)} % vs période précédente`;
+}
+
+function homeMetrics(data) {
+  const s = data.summary;
+  const signals = dashboardSignals(data);
   state.metricTones = metricTones(data);
-  state.renderingHome = true;
-  const metrics = `<section class="metrics metrics-compact home-metrics">
-    ${metric('Requetes', number.format(s.total), fmtBytes(s.bytes), icons.total, '', 'Nombre total de requêtes HTTP observées sur la période et volume de données transféré.')}${metric('IP distinctes', number.format(s.unique_ips), 'Origines observees', icons.ips, '', 'Nombre d’adresses IP uniques ayant effectué au moins une requête sur la période.')}${metric('Robots', number.format(s.robots), 'User-Agents identifies', icons.robot, '', 'Requêtes classées comme robots à partir de leur User-Agent déclaré.')}${metric('Suspects', number.format(s.scanners), 'Chemins sensibles testes', icons.scanner, '', 'Requêtes visant des chemins sensibles ou présentant un comportement de scanner.')}${metric('Erreurs serveur', number.format(s.errors), 'Reponses HTTP 5xx', icons.error, '', 'Réponses HTTP 5xx indiquant un échec traité côté serveur ou proxy.')}${metric('Temps moyen', `${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx', icons.latency, '', 'Durée moyenne de traitement des requêtes observées sur la période.')}
+  return `<section class="metrics metrics-compact home-metrics">
+    ${metric('Trafic', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), icons.traffic, '', 'Débit HTTP moyen sur la période. La comparaison révèle immédiatement une hausse ou une chute inhabituelle.', 'traffic')}
+    ${metric('Taux d’erreur', percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`, icons.errors, '', 'Part des requêtes terminées par une erreur serveur. Un taux est plus parlant qu’un nombre brut lorsque le trafic varie.', 'errors')}
+    ${metric('Latence p95', `${number.format(s.p95_ms || 0)} ms`, `Moyenne ${number.format(s.avg_ms || 0)} ms`, icons.latency, '', '95 % des requêtes sont traitées en dessous de cette durée. Cet indicateur révèle les lenteurs que la moyenne peut masquer.', 'latency')}
+    ${metric('Menaces actives', number.format(s.threat_ips || 0), `${number.format(s.scanners)} requêtes liées`, icons.threats, '', 'Nombre d’origines distinctes ayant visé des chemins sensibles ou présenté un comportement de scanner.', 'threats')}
+    ${metric('Trafic automatisé', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, icons.automation, '', 'Part cumulée des robots connus et des clients techniques automatisés dans le trafic observé.', 'automation')}
+    ${metric('Nouvelles origines', number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`, icons.origins, '', 'Adresses IP observées pour la première fois dans l’historique actuellement disponible.', 'origins')}
   </section>`;
-  state.renderingHome = false;
+}
+
+function overview(data, showMap = true, catalog = null) {
+  const metrics = homeMetrics(data);
   if (showMap) return `${metrics}${mapPanel()}`;
+  return trafficView(data);
+}
+
+function insightCard(icon, title, value, detail, tone = 'good') {
+  return `<article class="signal-card tone-${tone}"><i data-lucide="${icon}"></i><div><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div></article>`;
+}
+
+function trafficView(data) {
+  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+  const peak = Math.max(0, ...(data.timeline || []).map((row) => Number(row.total || 0)));
+  const summary = `<section class="detail-signals detail-focus-traffic" id="traffic-detail">
+    ${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic)}
+    ${insightCard('triangle-alert', 'Taux d’erreur', percent(signals.errorRate), `${number.format(s.errors)} réponses 5xx`, tones.errors)}
+    ${insightCard('timer', 'Latence p95', `${number.format(s.p95_ms || 0)} ms`, `moyenne ${number.format(s.avg_ms || 0)} ms`, tones.latency)}
+    ${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `requêtes par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic)}
+  </section>`;
   const paths = panel('Chemins demandes', 'Parametres URL exclus', `<div class="distribution">${data.topPaths.slice(0, 8).map((item) => `<div class="bar-row"><code>${esc(item.path)}</code><div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.min(100, Math.max(3, Number(item.requests) / Math.max(1, data.topPaths[0]?.requests) * 100))}%"></div></div><strong>${number.format(item.requests)}</strong></div>`).join('')}</div>`);
-  return `${metrics}<div class="traffic-layout"><div class="stack">${panel('Activite', `Granularite ${formatBucket(data.bucketMs)}`, chart(data.timeline))}</div><div class="stack">${panel('Nature du trafic', 'Classification passive', distribution(data.classifications))}${paths}</div></div>`;
+  const reliability = `<div class="reliability-summary"><div><span>Requêtes réussies</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Volume transféré</span><strong>${fmtBytes(s.bytes)}</strong></div><div><span>Total observé</span><strong>${number.format(s.total)}</strong></div></div>`;
+  return `${summary}<div class="traffic-layout"><div class="stack">${panel('Évolution du trafic', `Granularité ${formatBucket(data.bucketMs)}`, chart(data.timeline))}</div><div class="stack"><div class="detail-focus-errors">${panel('Fiabilité du service', 'Succès et erreurs sur la période', reliability)}</div><div class="detail-focus-latency">${panel('Répartition du trafic', 'Classification passive', distribution(data.classifications))}</div>${paths}</div></div>`;
 }
 
 function destroyMap() {
@@ -560,11 +621,44 @@ function renderWorldMap(data) {
 
 function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
 function ipView(data) {
+  const s = data.summary;
+  const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
+  const intro = `<section class="detail-signals detail-focus-origins">
+    ${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période')}
+    ${insightCard('user-round-plus', 'Nouvelles origines', number.format(s.new_origins || 0), 'nouvelles dans l’historique disponible', metricTones(data).origins)}
+    ${insightCard('shield-alert', 'Risque élevé', number.format(highRisk), 'parmi les origines les plus actives', highRisk ? 'warning' : 'good')}
+    ${insightCard('activity', 'Requêtes', number.format(s.total), fmtBytes(s.bytes))}
+  </section>`;
   const watchlist = panel('IP a surveiller', 'Classement par niveau de risque puis volume', `<div class="distribution watchlist">${data.topIps.slice(0, 10).map((item) => `<div class="bar-row">${ipIdentity(item, true)}<div class="track"><div class="fill ${Number(item.risk) >= 70 ? 'scanner' : ''}" style="width:${Math.max(3, Number(item.risk))}%"></div></div>${risk(item.risk)}</div>`).join('')}</div>`);
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
   const body = `${desktop}${mobile}<p class="geo-note">Géolocalisation IP approximative. <a href="https://db-ip.com" target="_blank" rel="noreferrer">Données DB-IP Lite</a>.</p>`;
-  return `<div class="ip-view-layout">${watchlist}${panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body)}</div>`;
+  return `${intro}<div class="ip-view-layout">${watchlist}${panel('Adresses les plus actives', 'Humain signifie navigateur probable, pas identité vérifiée', body)}</div>`;
+}
+
+function automationView(data, events) {
+  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+  const robotShare = Number(s.robots || 0) / Math.max(1, Number(s.total || 0));
+  const technicalShare = Number(s.automations || 0) / Math.max(1, Number(s.total || 0));
+  const intro = `<section class="detail-signals detail-focus-automation">
+    ${insightCard('bot', 'Trafic automatisé', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation)}
+    ${insightCard('scan-search', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`)}
+    ${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`)}
+    ${insightCard('fingerprint', 'User-Agents récents', number.format(new Set(events.map((event) => event.user_agent).filter(Boolean)).size), 'signatures déclaratives distinctes')}
+  </section>`;
+  return `${intro}<div class="traffic-layout"><div class="stack">${panel('Répartition automatisée', 'Robots connus et clients techniques', distribution(data.classifications.filter((row) => ['robot', 'automation'].includes(row.name))))}</div><div class="stack">${panel('Activité récente', 'Les User-Agents restent déclaratifs et usurpables', eventRows(events, false, true))}</div></div>`;
+}
+
+function threatsView(data, events) {
+  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+  const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
+  const intro = `<section class="detail-signals detail-focus-threats">
+    ${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats)}
+    ${insightCard('crosshair', 'Requêtes liées', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats)}
+    ${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires visibles', highRisk ? 'warning' : 'good')}
+    ${insightCard('list-filter', 'Événements affichés', number.format(events.length), 'triables et filtrables')}
+  </section>`;
+  return `${intro}${eventsView(events, 'Journal des menaces et événements')}`;
 }
 
 async function systemView() {
@@ -606,16 +700,22 @@ async function load() {
         updateCountryRanking(mapData);
         renderWorldMap(mapData);
       }
-      else if (state.view === 'traffic') view.innerHTML = overview(state.dashboard, false);
+      else if (state.view === 'traffic') view.innerHTML = trafficView(state.dashboard);
       else if (state.view === 'ips') view.innerHTML = ipView(state.dashboard);
       else {
-        const classifications = state.view === 'robots' ? ['robot'] : state.classifications;
+        const classifications = state.view === 'robots' ? ['robot', 'automation'] : state.classifications;
         const params = query({ classifications, search: state.search, sort: state.eventSort, order: state.eventOrder, limit: 150 });
         const data = await api(`/api/events?${params}`);
-        view.innerHTML = eventsView(data.events, state.view === 'robots' ? 'Robots et crawlers' : 'Journal des evenements');
+        view.innerHTML = state.view === 'robots' ? automationView(state.dashboard, data.events) : threatsView(state.dashboard, data.events);
       }
     }
     activateIcons();
+    if (state.focus) {
+      const target = document.querySelector(`.detail-focus-${CSS.escape(state.focus)}`);
+      target?.classList.add('detail-focus-active');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      state.focus = '';
+    }
   } catch (error) {
     console.error('view-load-failed', error);
     view.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
@@ -748,10 +848,14 @@ async function refreshLiveData() {
     state.dashboard = dashboard;
     updateAiWatch();
     const s = dashboard.summary, tones = metricTones(dashboard);
+    const signals = dashboardSignals(dashboard);
     const values = {
-      total: [number.format(s.total), fmtBytes(s.bytes)], ips: [number.format(s.unique_ips), 'Origines observees'],
-      robot: [number.format(s.robots), 'User-Agents identifies'], scanner: [number.format(s.scanners), 'Chemins sensibles testes'],
-      error: [number.format(s.errors), 'Reponses HTTP 5xx'], latency: [`${number.format(s.avg_ms || 0)} ms`, 'Traitement Nginx']
+      traffic: [rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta)],
+      errors: [percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`],
+      latency: [`${number.format(s.p95_ms || 0)} ms`, `Moyenne ${number.format(s.avg_ms || 0)} ms`],
+      threats: [number.format(s.threat_ips || 0), `${number.format(s.scanners)} requêtes liées`],
+      automation: [percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`],
+      origins: [number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`]
     };
     for (const [key, [value, detail]] of Object.entries(values)) {
       const card = document.querySelector(`[data-metric="${key}"]`);
@@ -801,7 +905,7 @@ function setView(name) {
 function syncClassificationControls() {
   const robotOnly = state.view === 'robots';
   document.querySelectorAll('input[name="classification"]').forEach((input) => {
-    input.checked = robotOnly ? input.value === 'robot' : state.classifications.includes(input.value);
+    input.checked = robotOnly ? ['robot', 'automation'].includes(input.value) : state.classifications.includes(input.value);
     input.disabled = robotOnly;
   });
   document.querySelector('#classification-all').disabled = robotOnly;
@@ -954,6 +1058,7 @@ document.addEventListener('click', (event) => {
   if (metricLink && !event.target.closest('.metric-help')) {
     const classification = metricLink.dataset.metricClassification;
     if (classification) state.classifications = [classification];
+    state.focus = metricLink.dataset.metricFocus || '';
     setView(metricLink.dataset.metricView);
     return;
   }
@@ -980,6 +1085,7 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   const classification = metricLink.dataset.metricClassification;
   if (classification) state.classifications = [classification];
+  state.focus = metricLink.dataset.metricFocus || '';
   setView(metricLink.dataset.metricView);
 });
 function showChartTooltip(target) {

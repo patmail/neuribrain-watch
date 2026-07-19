@@ -18,6 +18,10 @@ test('stockage et requetes du dashboard', (context) => {
   const dashboard = queryDashboard(database.raw, { range: '24h', host: '', classification: '' });
   assert.equal(Number(dashboard.summary.total), 2);
   assert.equal(Number(dashboard.summary.scanners), 1);
+  assert.equal(Number(dashboard.summary.threat_ips), 1);
+  assert.equal(Number(dashboard.summary.new_origins), 2);
+  assert.equal(Number(dashboard.summary.p95_ms) >= Number(dashboard.summary.avg_ms), true);
+  assert.equal(Number(dashboard.summary.previous_total), 0);
   assert.equal(dashboard.bucketMs, 3_600_000);
   assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.humans), 0), 1);
   assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.scanners), 0), 1);
