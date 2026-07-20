@@ -50,6 +50,8 @@ test('la granularite des graphiques reste bornee selon la periode', (context) =>
 });
 
 test('les periodes personnalisees sont normalisees et bornees', () => {
+  assert.equal(normalizeRange('5m'), '5m');
+  assert.equal(rangeDuration('5m'), 300_000);
   assert.equal(normalizeRange('18h'), '18h');
   assert.equal(normalizeRange('45d'), '45d');
   assert.equal(normalizeRange('6mo'), '6mo');
@@ -58,6 +60,7 @@ test('les periodes personnalisees sont normalisees et bornees', () => {
   assert.equal(normalizeRange('366d'), null);
   assert.equal(normalizeRange('13mo'), null);
   assert.equal(normalizeRange('8761h'), null);
+  assert.equal(normalizeRange('4m'), null);
 });
 
 test('les entrees externes restent des donnees et ne deviennent jamais du SQL', (context) => {

@@ -1,5 +1,6 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
 const subjectViews = ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'];
+const liveRange = '5m';
 const reportAcknowledgementKey = 'neuribrain-watch-acknowledged-reports-v1';
 const signalAcknowledgementKey = 'neuribrain-watch-acknowledged-signals-v1';
 function readAcknowledgedReports() {
@@ -10,7 +11,7 @@ function readAcknowledgedSignals() {
   try { return new Set(JSON.parse(localStorage.getItem(signalAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
   catch { return new Set(); }
 }
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', activeSignalItem: '', signalSourceEvents: [], signalSourceLoading: false, focus: '' };
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, liveDashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', activeSignalItem: '', signalSourceEvents: [], signalSourceLoading: false, focus: '' };
 const titles = {
   overview: ['WATCH Center', 'Veille intelligente'],
   traffic: ['Trafic', 'Charge et évolution des requêtes'],
@@ -39,16 +40,16 @@ function fmtDate(value, options = {}) {
 }
 function fmtBytes(value) { const units = ['o', 'Ko', 'Mo', 'Go', 'To']; let v = Number(value) || 0; let i = 0; while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; } return `${bytes.format(v)} ${units[i]}`; }
 function rangeParts(value) {
-  const match = String(value || '').match(/^(\d+)(h|d|mo)$/);
+  const match = String(value || '').match(/^(\d+)(m|h|d|mo)$/);
   return match ? { amount: Number(match[1]), unit: match[2] } : { amount: 24, unit: 'h' };
 }
 function rangeDurationMs(value) {
   const { amount, unit } = rangeParts(value);
-  return amount * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[unit]);
+  return amount * ({ m: 60e3, h: 3600e3, d: 86400e3, mo: 2592000e3 }[unit]);
 }
 function rangeLabel(value) {
   const { amount, unit } = rangeParts(value);
-  const labelsByUnit = { h: ['heure', 'heures'], d: ['jour', 'jours'], mo: ['mois', 'mois'] };
+  const labelsByUnit = { m: ['minute', 'minutes'], h: ['heure', 'heures'], d: ['jour', 'jours'], mo: ['mois', 'mois'] };
   return `${number.format(amount)} ${labelsByUnit[unit][amount > 1 ? 1 : 0]}`;
 }
 function syncRangeControl() {
@@ -122,9 +123,10 @@ function metric(label, value, detail, icon, tone = '', help = detail, key = '') 
   };
   const metricKey = key;
   const metricTone = tone || (metricKey ? state.metricTones?.[metricKey] : '');
+  const incident = metricKey ? topicIncidentStatus(metricKey) : null;
   const target = metricKey ? targets[metricKey] : null;
   const navigation = target ? `role="button" tabindex="0" data-metric-view="${target[0]}" ${target[1] ? `data-metric-classification="${target[1]}"` : ''} data-metric-focus="${target[2]}" aria-label="${esc(label)}, ouvrir le détail"` : '';
-  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small>${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
+  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div>${metricKey ? '<span class="live-window"><i></i>Live 5 min</span>' : ''}<strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small>${incident ? `<div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div>` : ''}${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
 function rawMetricTones(data) {
@@ -159,12 +161,27 @@ function pendingReports() {
   return dangerousReports().filter((scenario) => !state.acknowledgedReports.has(scenario.id));
 }
 
-function pendingDashboardSignals(data = state.dashboard) {
+function reportTopics(scenario) {
+  const topics = {
+    'night-scanner': ['threats'],
+    'backend-outage': ['errors', 'latency'],
+    'distributed-scraping': ['automation']
+  };
+  return Array.isArray(scenario?.topics) ? scenario.topics : (topics[scenario?.id] || []);
+}
+
+function topicIncidentStatus(topic) {
+  const reports = pendingReports().filter((scenario) => reportTopics(scenario).includes(topic));
+  const tone = reports.some((scenario) => reportTone(scenario) === 'critical') ? 'critical' : reports.length ? 'warning' : 'good';
+  return { count: reports.length, tone };
+}
+
+function pendingDashboardSignals(data = state.liveDashboard) {
   if (!data?.summary) return [];
-  return Object.entries(primaryTopicSignal).flatMap(([topic, signal]) => {
-    const items = pendingSignalItems(signal, data);
-    return items.length ? [{ topic, signal, items, tone: signalTone(signal, data) }] : [];
-  });
+  const tones = rawMetricTones(data);
+  return Object.entries(primaryTopicSignal).flatMap(([topic, signal]) => tones[topic] === 'good'
+    ? []
+    : [{ topic, signal, items: signalInvestigation(signal, data).items.filter((item) => item.severity !== 'good'), tone: tones[topic] }]);
 }
 
 function currentWatchReport() {
@@ -172,13 +189,13 @@ function currentWatchReport() {
   if (!alerts.length) return null;
   const critical = alerts.some((alert) => alert.tone === 'critical');
   const facts = alerts.map((alert) => {
-    const dossier = signalInvestigation(alert.signal, state.dashboard);
+    const dossier = signalInvestigation(alert.signal, state.liveDashboard);
     return `${dossier.title} : seuil d’alerte dépassé, détail disponible en temps réel dans l’indicateur associé`;
   });
   return {
     id: 'watch-current-summary', badge: 'Analyse continue', icon: critical ? 'shield-alert' : 'triangle-alert',
     title: 'Synthèse de la veille actuelle', summary: `GPT-5.6 a regroupé ${alerts.length} indicateur${alerts.length > 1 ? 's' : ''} nécessitant votre attention.`,
-    eventCount: Number(state.dashboard?.summary?.total || 0), analyzedAt: Date.now(), liveSummary: true,
+    eventCount: Number(state.liveDashboard?.summary?.total || 0), analyzedAt: Date.now(), liveSummary: true,
     analysis: {
       severity: critical ? 'critique' : 'modérée', confidence: 'élevée', verdict: critical ? 'Anomalies prioritaires détectées' : 'Points de vigilance détectés',
       summary: 'Cette synthèse relie directement les alertes du WATCH Center aux preuves disponibles dans les écrans détaillés.', facts,
@@ -554,18 +571,31 @@ function refreshReportViews() {
   if (historyContent && state.scenarios) historyContent.innerHTML = scenarioHistory(state.scenarios);
   const scheduledAlerts = document.querySelector('#scheduled-report-alerts');
   if (scheduledAlerts) scheduledAlerts.innerHTML = scheduledReportAlerts();
+  document.querySelectorAll('[data-metric]').forEach((card) => updateIncidentStrip(card, card.dataset.metric));
+  document.querySelectorAll('[data-signal-card]').forEach((card) => updateIncidentStrip(card, signalDefinitions[card.dataset.signalCard]?.[2]));
   updateAiWatch();
   activateIcons();
+}
+
+function updateIncidentStrip(card, topic) {
+  const strip = card?.querySelector('.incident-strip');
+  if (!strip || !topic) return;
+  const incident = topicIncidentStatus(topic);
+  strip.classList.remove('tone-good', 'tone-warning', 'tone-critical');
+  strip.classList.add(`tone-${incident.tone}`);
+  strip.dataset.incidentCount = String(incident.count);
+  const count = strip.querySelector('b');
+  if (count) count.textContent = number.format(incident.count);
 }
 
 function percent(value, digits = 1) {
   return new Intl.NumberFormat('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(value || 0) * 100) + ' %';
 }
 
-function dashboardSignals(data) {
+function dashboardSignals(data, range = state.range) {
   const s = data.summary;
   const total = Math.max(1, Number(s.total || 0));
-  const durationMinutes = Math.max(1, rangeDurationMs(state.range) / 60000);
+  const durationMinutes = Math.max(1, rangeDurationMs(range) / 60000);
   const requestRate = Number(s.total || 0) / durationMinutes;
   const previousTotal = Number(s.previous_total || 0);
   const trafficDelta = previousTotal ? (Number(s.total || 0) - previousTotal) / previousTotal : null;
@@ -617,11 +647,11 @@ const topicSignals = {
 };
 const primaryTopicSignal = { traffic: 'traffic-peak', errors: 'errors-rate', latency: 'latency-p95', threats: 'threats-active', automation: 'automation-share', origins: 'origins-new' };
 
-function legacySignalAckId(signal, item = 'all') { return `${state.range}|${signal}|${item}`; }
+function legacySignalAckId(signal, item = 'all') { return `${liveRange}|${signal}|${item}`; }
 function signalAckId(signal, item = 'all') {
   if (item === 'all') return legacySignalAckId(signal, item);
   const topic = signalDefinitions[signal]?.[2] || signal;
-  return `${state.range}|${topic}|${item}`;
+  return `${liveRange}|${topic}|${item}`;
 }
 function signalItemAcknowledged(signal, item) {
   return state.acknowledgedSignals.has(signalAckId(signal)) || state.acknowledgedSignals.has(signalAckId(signal, item)) || state.acknowledgedSignals.has(legacySignalAckId(signal, item));
@@ -640,7 +670,7 @@ function signalInvestigation(signal, data) {
   if (signal === 'traffic-rate') {
     const delta = Number(s.previous_total || 0) ? (Number(s.total || 0) - Number(s.previous_total)) / Number(s.previous_total) : 0;
     const deltaTone = Math.abs(delta) >= 1 ? 'critical' : Math.abs(delta) >= .4 ? 'warning' : 'good';
-    add('comparison', 'Variation par rapport à la période précédente', evolutionLabel(delta), deltaTone, rateLabel(Number(s.total || 0) / Math.max(1, rangeDurationMs(state.range) / 60000)));
+    add('comparison', 'Variation par rapport aux 5 minutes précédentes', evolutionLabel(delta), deltaTone, rateLabel(Number(s.total || 0) / 5));
     conclusion = 'La variation explique la couleur de la tuile. Vérifiez si elle correspond à une campagne, une panne ou un trafic automatisé.';
   } else if (signal === 'traffic-peak') {
     const values = timeline.map((row) => Number(row.total || 0)).sort((a, b) => a - b), median = values[Math.floor(values.length / 2)] || 1;
@@ -709,7 +739,7 @@ function actionableSignalDisplay(signal, observedValue, observedDetail, data) {
   };
 }
 function metricTones(data) {
-  return Object.fromEntries(Object.entries(primaryTopicSignal).map(([topic, signal]) => [topic, signalTone(signal, data)]));
+  return rawMetricTones(data);
 }
 
 function signalItemKind(item) {
@@ -751,7 +781,7 @@ function filterSignalEvents(dossier, item, events) {
   const kind = signalItemKind(item), bucket = Number(item.id);
   if (kind === 'ip') return events.filter((event) => event.ip === item.id);
   if (kind === 'path') return events.filter((event) => event.path === item.id);
-  if (kind === 'bucket') return events.filter((event) => Number(event.occurred_at) >= bucket && Number(event.occurred_at) < bucket + Number(state.dashboard?.bucketMs || 0));
+  if (kind === 'bucket') return events.filter((event) => Number(event.occurred_at) >= bucket && Number(event.occurred_at) < bucket + Number(state.liveDashboard?.bucketMs || 0));
   if (kind === 'country') return events.filter((event) => event.country === item.id);
   if (kind === 'agent') return events.filter((event) => event.bot_name === item.id || String(event.user_agent || '').includes(item.id));
   if (dossier.topic === 'latency') return events.filter((event) => Number(event.request_ms) >= 1000);
@@ -759,13 +789,13 @@ function filterSignalEvents(dossier, item, events) {
 }
 
 function signalEventQuery(dossier, item) {
-  const params = new URLSearchParams({ range: state.range, limit: '200' });
+  const params = new URLSearchParams({ range: liveRange, limit: '200' });
   const kind = signalItemKind(item);
   if (kind === 'ip' || kind === 'path' || kind === 'agent') params.set('search', item.id);
   if (kind === 'country') params.set('country', item.id);
   if (kind === 'bucket') {
     params.set('from', item.id);
-    params.set('to', String(Number(item.id) + Number(state.dashboard?.bucketMs || 0)));
+    params.set('to', String(Number(item.id) + Number(state.liveDashboard?.bucketMs || 0)));
   }
   if (dossier.topic === 'threats') params.append('classification', 'scanner');
   if (dossier.topic === 'errors') params.append('classification', 'error');
@@ -775,7 +805,7 @@ function signalEventQuery(dossier, item) {
 }
 
 async function openSignalSource(itemId) {
-  const dossier = signalInvestigation(state.activeSignal, state.dashboard);
+  const dossier = signalInvestigation(state.activeSignal, state.liveDashboard);
   const item = dossier.items.find((candidate) => candidate.id === itemId);
   if (!item) return;
   state.activeSignalItem = itemId;
@@ -794,7 +824,7 @@ async function openSignalSource(itemId) {
 }
 
 function renderSignalSourceDetail() {
-  const dossier = signalInvestigation(state.activeSignal, state.dashboard);
+  const dossier = signalInvestigation(state.activeSignal, state.liveDashboard);
   const item = dossier.items.find((candidate) => candidate.id === state.activeSignalItem);
   if (!item) { state.activeSignalItem = ''; renderSignalInvestigation(state.activeSignal); return; }
   const acknowledged = signalItemAcknowledged(state.activeSignal, item.id);
@@ -806,8 +836,8 @@ function renderSignalSourceDetail() {
 }
 
 function renderSignalInvestigation(signal) {
-  const dossier = signalInvestigation(signal, state.dashboard);
-  const pending = pendingSignalItems(signal, state.dashboard);
+  const dossier = signalInvestigation(signal, state.liveDashboard);
+  const pending = pendingSignalItems(signal, state.liveDashboard);
   const alertItems = dossier.items.filter((item) => item.severity !== 'good');
   const severity = pending.some((item) => item.severity === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
   const rows = dossier.items.map((item) => {
@@ -817,12 +847,12 @@ function renderSignalInvestigation(signal) {
   const summaryTitle = pending.length ? `${pending.length} élément${pending.length > 1 ? 's' : ''} à examiner` : alertItems.length ? 'Toutes les alertes sont prises en compte' : 'Aucun élément à examiner';
   const summaryText = pending.length ? dossier.conclusion : alertItems.length ? 'Les éléments détectés ont été examinés. La mesure observée reste disponible dans le dossier.' : dossier.conclusion;
   document.querySelector('#signal-dialog-title').textContent = dossier.title;
-  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><strong>${esc(dossier.title)}</strong></nav><section class="investigation-summary tone-${severity}"><i data-lucide="${severity === 'good' ? 'shield-check' : 'shield-alert'}"></i><div><strong>${esc(summaryTitle)}</strong><p>${esc(summaryText)}</p></div></section><p class="investigation-instruction"><i data-lucide="mouse-pointer-click"></i>Cliquez une ligne pour comprendre sa détection, consulter son journal et voir les recommandations.</p><div class="investigation-list">${rows}</div><footer class="investigation-actions"><span>Période analysée : ${esc(rangeLabel(state.range))}</span>${pending.length ? `<button class="command-button primary" type="button" data-signal-ack-all><i data-lucide="check-check"></i>Tout prendre en compte</button>` : '<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>Aucune alerte en attente</span>'}</footer>`;
+  document.querySelector('#signal-dialog-content').innerHTML = `<nav class="investigation-breadcrumb" aria-label="Niveau de navigation"><span>WATCH Center</span><i data-lucide="chevron-right"></i><span>${esc(titles[dossier.topic]?.[0] || dossier.topic)}</span><i data-lucide="chevron-right"></i><strong>${esc(dossier.title)}</strong></nav><section class="investigation-summary tone-${severity}"><i data-lucide="${severity === 'good' ? 'shield-check' : 'shield-alert'}"></i><div><strong>${esc(summaryTitle)}</strong><p>${esc(summaryText)}</p></div></section><p class="investigation-instruction"><i data-lucide="mouse-pointer-click"></i>Cliquez une ligne pour comprendre sa détection, consulter son journal et voir les recommandations.</p><div class="investigation-list">${rows}</div><footer class="investigation-actions"><span>Diagnostic live : 5 dernières minutes</span>${pending.length ? `<button class="command-button primary" type="button" data-signal-ack-all><i data-lucide="check-check"></i>Tout prendre en compte</button>` : '<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>Aucune alerte en attente</span>'}</footer>`;
   activateIcons();
 }
 
 function refreshSignalSurfaces() {
-  if (state.dashboard && ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'].includes(state.view)) view.innerHTML = renderSubjectView(state.view, state.dashboard);
+  if (state.dashboard && ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'].includes(state.view)) view.innerHTML = renderSubjectView(state.view, state.dashboard, state.liveDashboard);
   if (state.activeSignal && document.querySelector('#signal-dialog')?.open) state.activeSignalItem ? renderSignalSourceDetail() : renderSignalInvestigation(state.activeSignal);
   activateIcons();
 }
@@ -839,7 +869,7 @@ function evolutionLabel(delta) {
 }
 
 function homeMetricValues(data) {
-  const s = data.summary, signals = dashboardSignals(data);
+  const s = data.summary, signals = dashboardSignals(data, liveRange);
   const observed = {
     traffic: [rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta)],
     errors: [percent(signals.errorRate), `${number.format(s.errors)} réponses HTTP 5xx`],
@@ -848,15 +878,12 @@ function homeMetricValues(data) {
     automation: [percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`],
     origins: [number.format(s.new_origins || 0), `${number.format(s.unique_ips)} actives au total`]
   };
-  return Object.fromEntries(Object.entries(observed).map(([topic, [value, detail]]) => {
-    const display = actionableSignalDisplay(primaryTopicSignal[topic], value, detail, data);
-    return [topic, [display.value, display.detail]];
-  }));
+  return observed;
 }
 
 function homeMetrics(data) {
   const values = homeMetricValues(data);
-  state.metricTones = metricTones(data);
+  state.metricTones = rawMetricTones(data);
   return `<section class="metrics metrics-compact home-metrics">
     ${metric('Trafic', ...values.traffic, icons.traffic, '', 'Débit HTTP moyen sur la période. La comparaison révèle immédiatement une hausse ou une chute inhabituelle.', 'traffic')}
     ${metric('Taux d’erreur', ...values.errors, icons.errors, '', 'Part des requêtes terminées par une erreur serveur. Un taux est plus parlant qu’un nombre brut lorsque le trafic varie.', 'errors')}
@@ -876,15 +903,16 @@ function overview(data, showMap = true, catalog = null) {
 function insightCard(icon, title, value, detail, tone = 'good', signal = '') {
   const definition = signalDefinitions[signal];
   const help = definition?.[1] || detail;
-  const display = signal ? actionableSignalDisplay(signal, value, detail, state.dashboard) : { value, detail, tone };
-  const resolvedTone = signal ? display.tone : tone;
+  const topic = definition?.[2] || '';
+  const incident = topic ? topicIncidentStatus(topic) : { count: 0, tone: 'good' };
+  const resolvedTone = tone;
   const navigation = signal ? `role="button" tabindex="0" data-signal-open="${esc(signal)}" aria-label="${esc(title)}, ouvrir le dossier détaillé"` : '';
-  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)}</span><strong>${esc(display.value)}</strong><small>${esc(display.detail)}</small></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
+  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${signal ? `data-signal-card="${esc(signal)}"` : ''} ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)} <em class="live-label">Live 5 min</em></span><strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small><div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
 }
 
 function periodNavigator() {
-  const presets = [['1h', 'Live'], ['6h', '6 h'], ['24h', '24 h'], ['7d', '7 j'], ['30d', '30 j']];
-  return `<section class="subject-toolbar" aria-label="Période d'observation"><div><span class="subject-live ${state.range === '1h' ? 'active' : ''}"><i data-lucide="radio"></i>${state.range === '1h' ? 'Flux en direct' : 'Historique'}</span><small>Fenêtre observée : ${esc(rangeLabel(state.range))}</small></div><div class="subject-ranges">${presets.map(([value, label]) => `<button type="button" data-subject-range="${value}" class="${state.range === value ? 'active' : ''}">${label}</button>`).join('')}<button type="button" data-subject-custom class="${presetRanges.has(state.range) ? '' : 'active'}"><i data-lucide="calendar-range"></i>Personnaliser</button></div></section>`;
+  const presets = [['1h', '1 h'], ['6h', '6 h'], ['24h', '24 h'], ['7d', '7 j'], ['30d', '30 j']];
+  return `<section class="subject-toolbar" aria-label="Période explorée"><div><span class="subject-live"><i data-lucide="history"></i>Archives</span><small>Graphiques et listes : ${esc(rangeLabel(state.range))}</small></div><div class="subject-ranges">${presets.map(([value, label]) => `<button type="button" data-subject-range="${value}" class="${state.range === value ? 'active' : ''}">${label}</button>`).join('')}<button type="button" data-subject-custom class="${presetRanges.has(state.range) ? '' : 'active'}"><i data-lucide="calendar-range"></i>Personnaliser</button></div></section>`;
 }
 
 function signalChart(rows, series, unit = '') {
@@ -915,10 +943,10 @@ function detailEvents(title, subtitle, events) {
   return `<details class="panel subject-events"><summary><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span><span>Voir ${number.format(events.length)} lignes <i data-lucide="chevron-down"></i></span></summary>${events.length ? eventRows(events, false, true) : '<div class="empty compact">Aucun événement correspondant.</div>'}</details>`;
 }
 
-function trafficView(data) {
-  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
-  const peak = Math.max(0, ...(data.timeline || []).map((row) => Number(row.total || 0)));
-  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic, 'traffic-rate')}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par intervalle ${formatBucket(data.bucketMs)}`, tones.traffic, 'traffic-peak')}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes`, 'good', 'traffic-volume')}${insightCard('route', 'Chemins actifs', number.format(data.topPaths.length), 'les plus demandés sur la période', 'good', 'traffic-paths')}</section>`;
+function trafficView(data, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, signals = dashboardSignals(liveData, liveRange), tones = metricTones(liveData);
+  const peak = Math.max(0, ...(liveData.timeline || []).map((row) => Number(row.total || 0)));
+  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic, 'traffic-rate')}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par minute sur les 5 dernières minutes`, tones.traffic, 'traffic-peak')}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes en 5 min`, 'good', 'traffic-volume')}${insightCard('route', 'Chemins actifs', number.format(liveData.topPaths.length), 'routes actives en 5 min', 'good', 'traffic-paths')}</section>`;
   const pathBars = compactBars(data.topPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.requests);
   return `${periodNavigator()}${summary}<div class="subject-grid"><div class="subject-primary">${panel('Charge dans le temps', `Total des requêtes · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'total', label: 'Requêtes', className: 'human' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Chemins les plus sollicités', 'Paramètres de requête exclus', pathBars)}${panel('Lecture rapide', 'Ce qui mérite un coup d’œil', `<div class="subject-facts"><div><span>Évolution</span><strong>${esc(evolutionLabel(signals.trafficDelta))}</strong></div><div><span>Réussite HTTP</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Latence p95</span><strong>${number.format(s.p95_ms || 0)} ms</strong></div></div>`)}</div></div>${detailEvents('Requêtes récentes', 'Drill-down technique, replié pour garder la page lisible', data.recent)}`;
 }
@@ -1040,45 +1068,46 @@ function renderWorldMap(data) {
 }
 
 function eventsView(events, title = 'Journal des evenements') { return panel(title, `${events.length} lignes affichees · tri ${state.eventOrder === 'asc' ? 'croissant' : 'decroissant'}`, eventRows(events, false, true)); }
-function ipView(data) {
-  const s = data.summary, highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
+function ipView(data, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, highRisk = liveData.topIps.filter((item) => Number(item.risk) >= 70).length;
   const returning = Math.max(0, Number(s.unique_ips || 0) - Number(s.new_origins || 0));
-  const intro = `<section class="detail-signals detail-focus-origins">${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur la période', 'good', 'origins-active')}${insightCard('user-round-plus', 'Nouvelles', number.format(s.new_origins || 0), `${percent(Number(s.new_origins || 0) / Math.max(1, Number(s.unique_ips || 0)))} des origines`, metricTones(data).origins, 'origins-new')}${insightCard('repeat-2', 'Déjà connues', number.format(returning), 'observées avant cette fenêtre', 'good', 'origins-known')}${insightCard('globe-2', 'Pays observés', number.format(data.topCountries.length), 'principales zones géographiques', 'good', 'origins-countries')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-origins">${insightCard('network', 'Origines actives', number.format(s.unique_ips), 'adresses distinctes sur 5 min', 'good', 'origins-active')}${insightCard('user-round-plus', 'Nouvelles', number.format(s.new_origins || 0), `${percent(Number(s.new_origins || 0) / Math.max(1, Number(s.unique_ips || 0)))} des origines live`, metricTones(liveData).origins, 'origins-new')}${insightCard('repeat-2', 'Déjà connues', number.format(returning), 'déjà observées avant ces 5 min', 'good', 'origins-known')}${insightCard('globe-2', 'Pays observés', number.format(liveData.topCountries.length), 'zones actives sur 5 min', 'good', 'origins-countries')}</section>`;
   const countryBars = compactBars(data.topCountries.slice(0, 8), (item) => `<span class="country-mini">${esc(item.country)} · ${esc(countryName(item.country))}</span>`, (item) => item.requests);
   const desktop = `<div class="table-wrap ip-desktop"><table><thead><tr><th>Identité IP</th><th>Localisation approximative</th><th>Appareil</th><th class="num">Requetes</th><th class="num">Suspects</th><th class="num">Risque</th><th>Derniere activite</th></tr></thead><tbody>${data.topIps.map((item) => `<tr><td>${ipIdentity(item)}</td><td>${esc(locationName(item))}</td><td class="client-cell"><strong>${esc(deviceName(item.client))}</strong><small>${esc(deviceDetail(item.client))}</small></td><td class="num">${number.format(item.requests)}</td><td class="num">${number.format(item.scanners)}</td><td class="num">${risk(item.risk)}</td><td>${fmtDate(item.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
   const mobile = `<div class="mobile-ip-list">${data.topIps.map((item) => `<article class="mobile-ip-card"><header>${ipIdentity(item)}${risk(item.risk)}</header><strong>${esc(locationName(item))}</strong><span>${esc(deviceName(item.client))}${deviceDetail(item.client) ? ` · ${esc(deviceDetail(item.client))}` : ''}</span><footer><span>${number.format(item.requests)} requêtes</span><span>${number.format(item.scanners)} suspectes</span><time>${fmtDate(item.last_seen)}</time></footer></article>`).join('')}</div>`;
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Origines actives dans le temps', `Adresses distinctes par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'active_origins', label: 'Origines actives', className: 'blue' }], 'origines / intervalle'))}</div><div class="subject-aside">${panel('Pays les plus actifs', 'Volume de requêtes et non population', countryBars)}${panel('À surveiller', 'Risque élevé parmi les premières origines', `<div class="subject-facts"><div><span>Origines à risque</span><strong>${number.format(highRisk)}</strong></div><div><span>Nouvelles</span><strong>${number.format(s.new_origins || 0)}</strong></div><div><span>Récurrentes</span><strong>${number.format(returning)}</strong></div></div>`)}</div></div><details class="panel subject-events"><summary><span><strong>Origines les plus actives</strong><small>Cliquez une IP pour ouvrir sa fiche complète</small></span><span>Voir ${number.format(data.topIps.length)} origines <i data-lucide="chevron-down"></i></span></summary>${desktop}${mobile}</details>`;
 }
 
-function automationView(data, events) {
-  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+function automationView(data, events, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, signals = dashboardSignals(liveData, liveRange), tones = metricTones(liveData);
   const robotShare = Number(s.robots || 0) / Math.max(1, Number(s.total || 0));
   const technicalShare = Number(s.automations || 0) / Math.max(1, Number(s.total || 0));
-  const intro = `<section class="detail-signals detail-focus-automation">${insightCard('bot', 'Part automatisée', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes`, tones.automation, 'automation-share')}${insightCard('badge-check', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes`, 'good', 'automation-robots')}${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes`, technicalShare >= .35 ? 'warning' : 'good', 'automation-clients')}${insightCard('fingerprint', 'Signatures actives', number.format(data.topAgents.length), 'User-Agents principaux', 'good', 'automation-agents')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-automation">${insightCard('bot', 'Part automatisée', percent(signals.automationRate), `${number.format(signals.automationTotal)} requêtes en 5 min`, tones.automation, 'automation-share')}${insightCard('badge-check', 'Robots connus', percent(robotShare), `${number.format(s.robots || 0)} requêtes en 5 min`, 'good', 'automation-robots')}${insightCard('terminal', 'Clients techniques', percent(technicalShare), `${number.format(s.automations || 0)} requêtes en 5 min`, technicalShare >= .35 ? 'warning' : 'good', 'automation-clients')}${insightCard('fingerprint', 'Signatures actives', number.format(liveData.topAgents.length), 'User-Agents actifs en 5 min', 'good', 'automation-agents')}</section>`;
   const agentBars = compactBars(data.topAgents.slice(0, 8), (item) => `<span title="${esc(item.agent)}">${esc(String(item.agent).slice(0, 34))}</span>`, (item) => item.requests, 'robot');
   const pathBars = compactBars([...data.topPaths].sort((a, b) => Number(b.automated) - Number(a.automated)).slice(0, 7), (item) => `<code>${esc(item.path)}</code>`, (item) => item.automated, 'robot');
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Cadence automatisée', `Robots et clients techniques · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'automated', label: 'Trafic automatisé', className: 'robot' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Agents les plus actifs', 'Signature déclarative, donc usurpable', agentBars)}${panel('Chemins parcourus', 'Cibles favorites des clients automatisés', pathBars)}</div></div>${detailEvents('Activité automatisée récente', 'Robots connus et clients techniques', events)}`;
 }
 
-function threatsView(data, events) {
-  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
-  const highRisk = data.topIps.filter((item) => Number(item.risk) >= 70).length;
-  const intro = `<section class="detail-signals detail-focus-threats">${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes à examiner', tones.threats, 'threats-active')}${insightCard('crosshair', 'Requêtes suspectes', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic', tones.threats, 'threats-requests')}${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines prioritaires', highRisk ? 'warning' : 'good', 'threats-risk')}${insightCard('route', 'Chemins visés', number.format(data.topPaths.filter((item) => Number(item.threats) > 0).length), 'parmi les principaux chemins', Number(s.scanners || 0) ? tones.threats : 'good', 'threats-paths')}</section>`;
+function threatsView(data, events, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, signals = dashboardSignals(liveData, liveRange), tones = metricTones(liveData);
+  const highRisk = liveData.topIps.filter((item) => Number(item.risk) >= 70).length;
+  const intro = `<section class="detail-signals detail-focus-threats">${insightCard('shield-alert', 'Menaces actives', number.format(s.threat_ips || 0), 'origines distinctes sur 5 min', tones.threats, 'threats-active')}${insightCard('crosshair', 'Requêtes suspectes', number.format(s.scanners || 0), percent(signals.threatRate) + ' du trafic live', tones.threats, 'threats-requests')}${insightCard('siren', 'Risque élevé', number.format(highRisk), 'origines live prioritaires', highRisk ? 'warning' : 'good', 'threats-risk')}${insightCard('route', 'Chemins visés', number.format(liveData.topPaths.filter((item) => Number(item.threats) > 0).length), 'chemins sensibles sur 5 min', Number(s.scanners || 0) ? tones.threats : 'good', 'threats-paths')}</section>`;
   const paths = [...data.topPaths].filter((item) => Number(item.threats) > 0).sort((a, b) => Number(b.threats) - Number(a.threats)).slice(0, 8);
   const sources = data.topIps.filter((item) => Number(item.scanners) > 0).slice(0, 8);
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Pression hostile dans le temps', `Signaux de scan · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'scanners', label: 'Requêtes suspectes', className: 'scanner' }], 'signaux / intervalle'))}</div><div class="subject-aside">${panel('Chemins ciblés', 'Endpoints sensibles ou explorés', compactBars(paths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.threats, 'scanner'))}${panel('Sources prioritaires', 'Classées par risque et volume suspect', compactBars(sources, (item) => ipIdentity(item, true), (item) => item.scanners, 'scanner'))}</div></div>${detailEvents('Événements de menace récents', 'Détail technique à ouvrir seulement si nécessaire', events)}`;
 }
 
-function errorsView(data) {
-  const s = data.summary, signals = dashboardSignals(data), tones = metricTones(data);
+function errorsView(data, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, signals = dashboardSignals(liveData, liveRange), tones = metricTones(liveData);
+  const liveFailingPaths = [...liveData.topPaths].filter((item) => Number(item.server_errors) > 0).sort((a, b) => Number(b.server_errors) - Number(a.server_errors));
   const failingPaths = [...data.topPaths].filter((item) => Number(item.server_errors) > 0).sort((a, b) => Number(b.server_errors) - Number(a.server_errors));
-  const intro = `<section class="detail-signals detail-focus-errors">${insightCard('triangle-alert', 'Taux 5xx', percent(signals.errorRate), `${number.format(s.errors || 0)} réponses serveur`, tones.errors, 'errors-rate')}${insightCard('users-round', 'Origines touchées', number.format(s.error_origins || 0), 'adresses ayant reçu au moins une 5xx', tones.errors, 'errors-origins')}${insightCard('route-off', 'Chemins défaillants', number.format(failingPaths.length), 'parmi les chemins principaux', tones.errors, 'errors-paths')}${insightCard('circle-check', 'Réussite HTTP', percent(1 - signals.errorRate), 'requêtes hors erreurs serveur', tones.errors, 'errors-success')}</section>`;
+  const intro = `<section class="detail-signals detail-focus-errors">${insightCard('triangle-alert', 'Taux 5xx', percent(signals.errorRate), `${number.format(s.errors || 0)} réponses serveur en 5 min`, tones.errors, 'errors-rate')}${insightCard('users-round', 'Origines touchées', number.format(s.error_origins || 0), 'adresses touchées en 5 min', tones.errors, 'errors-origins')}${insightCard('route-off', 'Chemins défaillants', number.format(liveFailingPaths.length), 'routes en erreur sur 5 min', tones.errors, 'errors-paths')}${insightCard('circle-check', 'Réussite HTTP', percent(1 - signals.errorRate), 'requêtes live hors erreurs 5xx', tones.errors, 'errors-success')}</section>`;
   const codes = data.statusCodes.filter((item) => Number(item.status) >= 500);
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Erreurs serveur dans le temps', `Réponses HTTP 5xx · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'server_errors', label: 'Erreurs 5xx', className: 'error' }], 'erreurs / intervalle'))}</div><div class="subject-aside">${panel('Codes retournés', 'Répartition des réponses 5xx', compactBars(codes, (item) => `<span>HTTP ${esc(item.status)}</span>`, (item) => item.count, 'error'))}${panel('Chemins les plus touchés', 'Priorisés par nombre d’erreurs', compactBars(failingPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.server_errors, 'error'))}</div></div>${detailEvents('Dernières erreurs serveur', 'Requêtes ayant reçu une réponse HTTP 5xx', data.recentErrors)}`;
 }
 
-function latencyView(data) {
-  const s = data.summary, tones = metricTones(data);
+function latencyView(data, liveData = state.liveDashboard || data) {
+  const s = liveData.summary, tones = metricTones(liveData);
   const slowPaths = [...data.topPaths].sort((a, b) => Number(b.avg_ms) - Number(a.avg_ms)).slice(0, 8);
   const p50Tone = Number(s.p50_ms || 0) >= 900 ? 'critical' : Number(s.p50_ms || 0) >= 400 ? 'warning' : 'good';
   const p99Tone = Number(s.p99_ms || 0) >= 3000 ? 'critical' : Number(s.p99_ms || 0) >= 1200 ? 'warning' : 'good';
@@ -1087,13 +1116,13 @@ function latencyView(data) {
   return `${periodNavigator()}${intro}<div class="subject-grid"><div class="subject-primary">${panel('Temps de réponse dans le temps', `Moyenne et pointe par intervalle ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'avg_ms', label: 'Moyenne', className: 'automation' }, { key: 'max_ms', label: 'Pointe', className: 'error' }], 'millisecondes'))}</div><div class="subject-aside">${panel('Distribution des réponses', 'Du plus rapide au plus lent', compactBars(data.latencyBuckets, (item) => `<span>${esc(item.bucket)}</span>`, (item) => item.count, 'automation'))}${panel('Chemins les plus lents', 'Temps moyen observé', compactBars(slowPaths, (item) => `<code>${esc(item.path)}</code>`, (item) => item.avg_ms, 'automation'))}</div></div>${detailEvents('Dernières requêtes lentes', 'Temps de réponse supérieur ou égal à une seconde', data.recentSlow)}`;
 }
 
-function renderSubjectView(name, data) {
-  if (name === 'traffic') return trafficView(data);
-  if (name === 'errors') return errorsView(data);
-  if (name === 'latency') return latencyView(data);
-  if (name === 'threats') return threatsView(data, data.recentThreats);
-  if (name === 'automation') return automationView(data, data.recentAutomation);
-  if (name === 'origins') return ipView(data);
+function renderSubjectView(name, data, liveData = state.liveDashboard || data) {
+  if (name === 'traffic') return trafficView(data, liveData);
+  if (name === 'errors') return errorsView(data, liveData);
+  if (name === 'latency') return latencyView(data, liveData);
+  if (name === 'threats') return threatsView(data, data.recentThreats, liveData);
+  if (name === 'automation') return automationView(data, data.recentAutomation, liveData);
+  if (name === 'origins') return ipView(data, liveData);
   return '';
 }
 
@@ -1119,13 +1148,15 @@ async function load() {
     updateSync(state.session.collector, state.session.demo);
     if (state.view === 'system') view.innerHTML = await systemView();
     else {
-      const requests = [api(`/api/dashboard?${query()}`)];
-      if (state.view === 'overview') {
-        requests.push(api(`/api/map?${query({ classifications: allClassifications })}`));
-        requests.push(state.session.demo ? api('/api/demo/scenarios') : Promise.resolve(null));
-      }
-      const [dashboard, mapData, scenarios] = await Promise.all(requests);
+      const requests = [
+        api(`/api/dashboard?${query()}`),
+        api(`/api/dashboard?${query({ range: liveRange, classifications: allClassifications })}`),
+        state.view === 'overview' ? api(`/api/map?${query({ classifications: allClassifications })}`) : Promise.resolve(null),
+        state.session.demo ? api('/api/demo/scenarios') : Promise.resolve(null)
+      ];
+      const [dashboard, liveDashboard, mapData, scenarios] = await Promise.all(requests);
       state.dashboard = dashboard;
+      state.liveDashboard = liveDashboard;
       if (scenarios) {
         state.scenarios = scenarios;
         document.querySelector('#history-content').innerHTML = scenarioHistory(scenarios);
@@ -1141,11 +1172,11 @@ async function load() {
       }
       updateAiWatch();
       if (state.view === 'overview') {
-        view.innerHTML = overview(state.dashboard, true, state.scenarios);
+        view.innerHTML = overview(state.liveDashboard, true, state.scenarios);
         updateCountryRanking(mapData);
         renderWorldMap(mapData);
       }
-      else view.innerHTML = renderSubjectView(state.view, state.dashboard);
+      else view.innerHTML = renderSubjectView(state.view, state.dashboard, state.liveDashboard);
     }
     activateIcons();
     if (state.focus) {
@@ -1272,34 +1303,36 @@ async function openIp(ip) {
 
 let liveRefreshBusy = false;
 async function refreshLiveData() {
-  const subjectLive = subjectViews.includes(state.view) && state.range === '1h';
-  if (liveRefreshBusy || !state.session || (!subjectLive && state.view !== 'overview') || document.hidden) return;
+  const subjectView = subjectViews.includes(state.view);
+  if (liveRefreshBusy || !state.session || (!subjectView && state.view !== 'overview') || document.hidden) return;
   liveRefreshBusy = true;
   try {
-    const requests = [api('/api/session'), api(`/api/dashboard?${query()}`)];
+    const requests = [api('/api/session'), api(`/api/dashboard?${query({ range: liveRange, classifications: allClassifications })}`)];
     if (state.view === 'overview') requests.push(api(`/api/map?${query({ classifications: allClassifications })}`));
-    const [session, dashboard, mapData] = await Promise.all(requests);
+    const [session, liveDashboard, mapData] = await Promise.all(requests);
     state.session = session;
+    state.liveDashboard = liveDashboard;
     updateSync(session.collector, session.demo);
-    state.dashboard = dashboard;
     updateAiWatch();
-    if (subjectLive) {
-      const detailWasOpen = Boolean(view.querySelector('.subject-events[open]'));
-      view.innerHTML = renderSubjectView(state.view, dashboard);
-      if (detailWasOpen) view.querySelector('.subject-events')?.setAttribute('open', '');
+    if (subjectView) {
+      const holder = document.createElement('div');
+      holder.innerHTML = renderSubjectView(state.view, state.dashboard, liveDashboard);
+      const nextSignals = holder.querySelector('.detail-signals');
+      const currentSignals = view.querySelector('.detail-signals');
+      if (nextSignals && currentSignals) currentSignals.replaceWith(nextSignals);
       activateIcons();
       if (state.activeSignal && document.querySelector('#signal-dialog')?.open) state.activeSignalItem ? renderSignalSourceDetail() : renderSignalInvestigation(state.activeSignal);
       document.querySelector('#side-updated').textContent = `Flux live ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}`;
       return;
     }
-    const tones = metricTones(dashboard);
-    const values = homeMetricValues(dashboard);
+    const tones = metricTones(liveDashboard);
+    const values = homeMetricValues(liveDashboard);
     for (const [key, [value, detail]] of Object.entries(values)) {
       const card = document.querySelector(`[data-metric="${key}"]`);
       if (!card) continue;
-      const changed = card.querySelector('strong')?.textContent !== value;
-      card.querySelector('strong').textContent = value;
-      card.querySelector('small').textContent = detail;
+      const changed = card.querySelector('[data-live-value]')?.textContent !== value;
+      card.querySelector('[data-live-value]').textContent = value;
+      card.querySelector('[data-live-detail]').textContent = detail;
       card.classList.remove('tone-good', 'tone-warning', 'tone-critical');
       card.classList.add(`tone-${tones[key]}`);
       if (changed) {

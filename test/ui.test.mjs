@@ -178,6 +178,18 @@ test('les instances privee et de demonstration actualisent uniquement les donnee
   assert.match(app, /tone-critical/);
 });
 
+test('les tuiles separent le live fixe des incidents archives', () => {
+  assert.match(app, /const liveRange = '5m'/);
+  assert.match(app, /liveDashboard/);
+  assert.match(app, /data-live-value/);
+  assert.match(app, /Incidents ouverts/);
+  assert.match(app, /function topicIncidentStatus/);
+  assert.match(app, /query\(\{ range: liveRange, classifications: allClassifications \}\)/);
+  assert.match(app, /Graphiques et listes/);
+  assert.doesNotMatch(app, /\['1h', 'Live'\]/);
+  assert.match(css, /\.incident-strip/);
+});
+
 test('l instance privee ne presente aucun rapport simule comme reel', () => {
   assert.match(app, /WATCH surveille vos données réelles/);
   assert.match(app, /Aucun rapport automatique enregistré/);

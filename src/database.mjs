@@ -175,17 +175,17 @@ export function normalizeRange(range) {
   const value = String(range || '').trim().toLowerCase();
   const fixed = new Set(['1h', '6h', '24h', '7d', '30d', '90d', '365d']);
   if (fixed.has(value)) return value;
-  const match = value.match(/^([1-9]\d{0,3})(h|d|mo)$/);
+  const match = value.match(/^([1-9]\d{0,3})(m|h|d|mo)$/);
   if (!match) return null;
   const amount = Number(match[1]);
-  const duration = amount * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
-  return duration >= 3600e3 && duration <= 31536000000 ? `${amount}${match[2]}` : null;
+  const duration = amount * ({ m: 60e3, h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
+  return duration >= 300e3 && duration <= 31536000000 ? `${amount}${match[2]}` : null;
 }
 
 export function rangeDuration(range) {
   const value = normalizeRange(range) || '24h';
-  const match = value.match(/^(\d+)(h|d|mo)$/);
-  return Number(match[1]) * ({ h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
+  const match = value.match(/^(\d+)(m|h|d|mo)$/);
+  return Number(match[1]) * ({ m: 60e3, h: 3600e3, d: 86400e3, mo: 2592000e3 }[match[2]]);
 }
 
 export function rangeStart(range, now = Date.now()) {
@@ -194,6 +194,7 @@ export function rangeStart(range, now = Date.now()) {
 
 function timelineBucket(range) {
   const duration = rangeDuration(range);
+  if (duration <= 900e3) return 60_000;
   if (duration <= 3600e3) return 300_000;
   if (duration <= 21600e3) return 1_800_000;
   if (duration <= 86400e3) return 3_600_000;

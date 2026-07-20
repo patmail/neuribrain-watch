@@ -99,7 +99,7 @@ function report({ verdict, confidence = 'élevée', severity, summary, facts, co
 function scenarioDefinitions(now) {
   return [
     {
-      id: 'launch-campaign', title: 'Campagne très suivie', badge: 'Trafic légitime', icon: 'trending-up',
+      id: 'launch-campaign', title: 'Campagne très suivie', badge: 'Trafic légitime', icon: 'trending-up', topics: ['traffic'],
       summary: 'Un lancement provoque un pic massif de visiteurs, sans signal hostile.', question: 'Pourquoi ce pic est-il considéré comme légitime ?',
       range: '24h', host: 'neuribrain.com', classifications: ['unknown'], leadIp: '192.0.2.240', count: 24_000,
       start: now - 5.5 * HOUR, duration: 2 * HOUR,
@@ -114,7 +114,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'night-scanner', title: 'Scan nocturne brutal', badge: 'Sécurité', icon: 'shield-alert',
+      id: 'night-scanner', title: 'Scan nocturne brutal', badge: 'Sécurité', icon: 'shield-alert', topics: ['threats'],
       summary: 'Une seule IP teste des milliers de chemins sensibles en moins d’une heure.', question: 'Explique-moi ce pic de requêtes suspectes.',
       range: '24h', host: '', classifications: ['scanner'], leadIp: '203.0.113.251', count: 7_200,
       start: now - 9 * HOUR, duration: 52 * 60_000,
@@ -129,7 +129,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'backend-outage', title: 'Incident applicatif', badge: 'Disponibilité', icon: 'triangle-alert',
+      id: 'backend-outage', title: 'Incident applicatif', badge: 'Disponibilité', icon: 'triangle-alert', topics: ['errors', 'latency'],
       summary: 'Une panne backend crée une vague de 502/503 et une forte latence.', question: 'Est-ce une attaque ou un problème applicatif ?',
       range: '24h', host: 'truemoment.fr', classifications: ['error'], leadIp: '192.0.2.241', count: 9_000,
       start: now - 19 * HOUR, duration: 44 * 60_000,
@@ -144,7 +144,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'distributed-scraping', title: 'Scraping distribué', badge: 'Automatisation', icon: 'network',
+      id: 'distributed-scraping', title: 'Scraping distribué', badge: 'Automatisation', icon: 'network', topics: ['automation'],
       summary: 'Quarante IP aspirent le catalogue avec une cadence coordonnée.', question: 'Comment vois-tu que ce scraping est coordonné ?',
       range: '7d', host: 'neuribrain.com', classifications: ['automation'], leadIp: '198.51.100.241', count: 16_000,
       start: now - 3.4 * DAY, duration: 3.5 * HOUR,
@@ -159,7 +159,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'search-crawl', title: 'Crawl des moteurs', badge: 'Robot connu', icon: 'bot',
+      id: 'search-crawl', title: 'Crawl des moteurs', badge: 'Robot connu', icon: 'bot', topics: ['automation'],
       summary: 'Des robots identifiés parcourent régulièrement sitemap et contenus.', question: 'Ce robot représente-t-il un risque ?',
       range: '30d', host: '', classifications: ['robot'], leadIp: '198.51.100.242', count: 12_000,
       start: now - 15 * DAY, duration: 10 * HOUR,
@@ -174,7 +174,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'scheduled-automation', title: 'Tâche programmée', badge: 'Comportement stable', icon: 'clock-3',
+      id: 'scheduled-automation', title: 'Tâche programmée', badge: 'Comportement stable', icon: 'clock-3', topics: ['automation'],
       summary: 'Un client technique appelle une API exactement toutes les quinze minutes.', question: 'Cette régularité doit-elle m’inquiéter ?',
       range: '90d', host: 'truemoment.fr', classifications: ['automation'], leadIp: '203.0.113.242', count: 8_544,
       start: now - 89 * DAY, duration: 88.5 * DAY,
