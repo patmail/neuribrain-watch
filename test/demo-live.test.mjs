@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from '../src/database.mjs';
-import { createDemoLiveEvent, pruneDemoLive } from '../src/demo-live.mjs';
+import { createDemoLiveEvent, pruneDemoLive } from '../scripts/demo-producer-lib.mjs';
 
 test('le flux live varie les natures sans utiliser de vraies adresses IP', () => {
   const events = Array.from({ length: 21 }, (_, index) => createDemoLiveEvent(index, 1_700_000_000_000 + index));

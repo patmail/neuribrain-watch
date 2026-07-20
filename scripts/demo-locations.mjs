@@ -57,18 +57,3 @@ export function demoLocation(ip) {
   const longitudeJitter = (((seed >>> 18) % 1000) / 1000 - 0.5) * 10;
   return { city, region, countryName, countryCode, latitude: latitude + latitudeJitter, longitude: longitude + longitudeJitter, demo: true };
 }
-
-export function demoSystemStatus() {
-  return {
-    uptime: 8_424_000,
-    load: [0.18, 0.21, 0.19],
-    memory: { total: 8_589_934_592, available: 5_905_580_032, free: 5_368_709_120 },
-    disk: { total: 107_374_182_400, free: 74_088_857_600 },
-    services: [
-      { name: 'Neuribrain Watch', status: 'active' },
-      { name: 'Collecteur Nginx', status: 'active' },
-      { name: 'Moteur IA', status: 'active' }
-    ],
-    demo: true
-  };
-}

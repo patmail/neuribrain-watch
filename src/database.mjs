@@ -40,6 +40,17 @@ export function openDatabase(databasePath) {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS ip_locations (
+      ip TEXT PRIMARY KEY,
+      city TEXT NOT NULL,
+      region TEXT NOT NULL,
+      country_name TEXT NOT NULL,
+      country_code TEXT NOT NULL,
+      latitude REAL NOT NULL,
+      longitude REAL NOT NULL,
+      source TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS event_analyses (
       event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
       model TEXT NOT NULL,
@@ -75,6 +86,15 @@ export function openDatabase(databasePath) {
   const deleteIpTag = db.prepare('DELETE FROM ip_tags WHERE ip = ?');
   const deleteIpEvents = db.prepare('DELETE FROM events WHERE ip = ?');
   const deleteIpAnalyses = db.prepare('DELETE FROM ip_analyses WHERE ip = ?');
+  const getIpLocation = db.prepare(`SELECT city, region, country_name countryName,
+    country_code countryCode, latitude, longitude, source, updated_at updatedAt
+    FROM ip_locations WHERE ip = ?`);
+  const setIpLocation = db.prepare(`INSERT INTO ip_locations(
+    ip, city, region, country_name, country_code, latitude, longitude, source, updated_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(ip) DO UPDATE SET
+    city = excluded.city, region = excluded.region, country_name = excluded.country_name,
+    country_code = excluded.country_code, latitude = excluded.latitude,
+    longitude = excluded.longitude, source = excluded.source, updated_at = excluded.updated_at`);
   const getEventAnalysis = db.prepare(`SELECT model, analysis_json, input_tokens, output_tokens,
     total_tokens, created_at FROM event_analyses WHERE event_id = ?`);
   const setEventAnalysis = db.prepare(`INSERT INTO event_analyses(
@@ -117,6 +137,15 @@ export function openDatabase(databasePath) {
     },
     setMeta(key, value) {
       db.prepare('INSERT INTO metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+    },
+    getIpLocation(ip) { return getIpLocation.get(ip) || null; },
+    setIpLocation(ip, location, source = 'collector') {
+      const latitude = Number(location?.latitude), longitude = Number(location?.longitude);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Coordonnees invalides');
+      setIpLocation.run(ip, String(location.city || ''), String(location.region || ''),
+        String(location.countryName || ''), String(location.countryCode || '').toUpperCase(),
+        latitude, longitude, String(source || 'collector'), Date.now());
+      return getIpLocation.get(ip);
     },
     getIpTag(ip) { return getIpTag.get(ip) || null; },
     setIpTag(ip, label, createdBy) {
@@ -194,11 +223,10 @@ export function rangeStart(range, now = Date.now()) {
 
 function timelineBucket(range) {
   const duration = rangeDuration(range);
-  if (duration <= 900e3) return 60_000;
-  if (duration <= 3600e3) return 300_000;
-  if (duration <= 21600e3) return 1_800_000;
-  if (duration <= 86400e3) return 3_600_000;
-  if (duration <= 604800e3) return 21_600_000;
+  if (duration <= 3600e3) return 60_000;
+  if (duration <= 21600e3) return 300_000;
+  if (duration <= 86400e3) return 900_000;
+  if (duration <= 604800e3) return 3_600_000;
   if (duration <= 7776000e3) return 86_400_000;
   return 604_800_000;
 }

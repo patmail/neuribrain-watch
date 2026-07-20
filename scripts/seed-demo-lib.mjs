@@ -1,5 +1,6 @@
 import { normalizeEvent } from '../src/classify.mjs';
 import { queryIpSnapshot } from '../src/database.mjs';
+import { demoLocation } from './demo-locations.mjs';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -270,6 +271,12 @@ export function ensureDemoCatalog(database, now = Date.now()) {
   return catalog;
 }
 
+export function ensureDemoLocations(database) {
+  const ips = database.raw.prepare('SELECT DISTINCT ip FROM events').all();
+  for (const { ip } of ips) database.setIpLocation(ip, demoLocation(ip), 'synthetic-seed');
+  return ips.length;
+}
+
 export function seedDemoData(database, baselineCount = 260_000, now = Date.now(), options = {}) {
   const random = randomFactory();
   const sampleAgeDays = annualAgeSampler(random);
@@ -301,6 +308,7 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
   addArchivePulseEvents(events, now, random, scenarioScale);
   events.sort((left, right) => left.occurredAt - right.occurredAt);
   database.insertMany(events);
+  ensureDemoLocations(database);
 
   for (const scenario of scenarios) {
     database.setIpTag(scenario.leadIp, `Démo · ${scenario.title}`, 'demo@neuribrain.invalid');

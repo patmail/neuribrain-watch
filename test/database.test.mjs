@@ -22,7 +22,7 @@ test('stockage et requetes du dashboard', (context) => {
   assert.equal(Number(dashboard.summary.new_origins), 2);
   assert.equal(Number(dashboard.summary.p95_ms) >= Number(dashboard.summary.avg_ms), true);
   assert.equal(Number(dashboard.summary.previous_total), 0);
-  assert.equal(dashboard.bucketMs, 3_600_000);
+  assert.equal(dashboard.bucketMs, 900_000);
   assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.humans), 0), 1);
   assert.equal(dashboard.timeline.reduce((sum, row) => sum + Number(row.scanners), 0), 1);
   assert.equal(queryEvents(database.raw, { range: '24h', host: '', classification: 'scanner' }).length, 1);
@@ -36,15 +36,31 @@ test('stockage et requetes du dashboard', (context) => {
   assert.equal(queryMapPoints(database.raw, { range: '24h', host: '', classification: 'scanner' })[0].ip, '198.51.100.2');
 });
 
+test('les localisations enrichies sont des donnees stockees et non inventees par le serveur', (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'observatory-location-test-'));
+  const database = openDatabase(path.join(directory, 'test.sqlite'));
+  context.after(() => { database.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  database.setIpLocation('192.0.2.42', {
+    city: 'Zurich', region: 'Zurich', countryName: 'Suisse', countryCode: 'CH',
+    latitude: 47.3769, longitude: 8.5417
+  }, 'test-fixture');
+  const stored = { ...database.getIpLocation('192.0.2.42') };
+  assert.deepEqual(stored, {
+    city: 'Zurich', region: 'Zurich', countryName: 'Suisse', countryCode: 'CH',
+    latitude: 47.3769, longitude: 8.5417, source: 'test-fixture',
+    updatedAt: stored.updatedAt
+  });
+});
+
 test('la granularite des graphiques reste bornee selon la periode', (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'observatory-timeline-test-'));
   const database = openDatabase(path.join(directory, 'test.sqlite'));
   context.after(() => { database.close(); fs.rmSync(directory, { recursive: true, force: true }); });
   database.insertEvent(normalizeEvent({ time: new Date().toISOString(), host: 'neuribrain.com', ip: '192.0.2.9', path: '/', status: 200, userAgent: 'Mozilla/5.0' }));
   const base = { host: '', classifications: [] };
-  assert.equal(queryDashboard(database.raw, { ...base, range: '1h' }).bucketMs, 300_000);
-  assert.equal(queryDashboard(database.raw, { ...base, range: '12h' }).bucketMs, 3_600_000);
-  assert.equal(queryDashboard(database.raw, { ...base, range: '7d' }).bucketMs, 21_600_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '1h' }).bucketMs, 60_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '12h' }).bucketMs, 900_000);
+  assert.equal(queryDashboard(database.raw, { ...base, range: '7d' }).bucketMs, 3_600_000);
   assert.equal(queryDashboard(database.raw, { ...base, range: '14d' }).bucketMs, 86_400_000);
   assert.equal(queryDashboard(database.raw, { ...base, range: '365d' }).bucketMs, 604_800_000);
 });

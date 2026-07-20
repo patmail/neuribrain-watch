@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { demoLocation } from '../src/demo.mjs';
+import { demoLocation } from '../scripts/demo-locations.mjs';
 
 test('la carte de demonstration disperse les IP sur de nombreuses localisations', () => {
   const locations = [];

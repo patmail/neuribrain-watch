@@ -628,7 +628,7 @@ function dashboardSignals(data, range = state.range) {
 
 const signalDefinitions = {
   'traffic-rate': ['Débit moyen', 'Compare la cadence actuelle à la période précédente pour détecter une hausse ou une chute inhabituelle.', 'traffic'],
-  'traffic-peak': ['Pics observés', 'Localise les intervalles qui dépassent nettement le niveau habituel de la période.', 'traffic'],
+  'traffic-peak': ['Cadence live', 'Classe les cinq dernières minutes, à la même granularité d’une minute que la courbe courte.', 'traffic'],
   'traffic-volume': ['Volume transféré', 'Mesure la quantité totale de données servies pendant la fenêtre observée.', 'traffic'],
   'traffic-paths': ['Chemins actifs', 'Compte et classe les routes HTTP les plus sollicitées.', 'traffic'],
   'errors-rate': ['Taux d’erreur 5xx', 'Part des requêtes terminées par une erreur serveur HTTP 5xx.', 'errors'],
@@ -692,7 +692,7 @@ function signalInvestigation(signal, data) {
     const values = timeline.map((row) => Number(row.total || 0)).sort((a, b) => a - b), median = values[Math.floor(values.length / 2)] || 1;
     for (const row of [...timeline].sort((a, b) => Number(b.total) - Number(a.total)).slice(0, 5)) {
       const ratio = Number(row.total || 0) / median;
-      add(row.bucket, `Pic du ${fmtDate(row.bucket)}`, `${number.format(row.total)} requêtes, soit ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(ratio)}× le niveau médian`, ratio >= 4 ? 'critical' : ratio >= 2 ? 'warning' : 'good', number.format(row.total));
+      add(row.bucket, `Minute du ${fmtDate(row.bucket)}`, `${number.format(row.total)} requêtes, soit ${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(ratio)}× le niveau médian`, ratio >= 4 ? 'critical' : ratio >= 2 ? 'warning' : 'good', number.format(row.total));
     }
     conclusion = 'Les intervalles sont classés par volume. Les événements bruts récents permettent de remonter vers les requêtes concernées.';
   } else if (signal === 'traffic-volume') add('volume', 'Volume total servi', `${number.format(s.total || 0)} requêtes ont transféré ${fmtBytes(s.bytes)}.`, 'good', fmtBytes(s.bytes));
@@ -961,7 +961,7 @@ function detailEvents(title, subtitle, events) {
 function trafficView(data, liveData = state.liveDashboard || data) {
   const s = liveData.summary, signals = dashboardSignals(liveData, liveRange), tones = metricTones(liveData);
   const peak = Math.max(0, ...(liveData.timeline || []).map((row) => Number(row.total || 0)));
-  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic, 'traffic-rate')}${insightCard('chart-no-axes-column-increasing', 'Pic observé', number.format(peak), `par minute sur les 5 dernières minutes`, tones.traffic, 'traffic-peak')}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes en 5 min`, 'good', 'traffic-volume')}${insightCard('route', 'Chemins actifs', number.format(liveData.topPaths.length), 'routes actives en 5 min', 'good', 'traffic-paths')}</section>`;
+  const summary = `<section class="detail-signals detail-focus-traffic">${insightCard('gauge', 'Débit moyen', rateLabel(signals.requestRate), evolutionLabel(signals.trafficDelta), tones.traffic, 'traffic-rate')}${insightCard('chart-no-axes-column-increasing', 'Maximum live', number.format(peak), `requêtes sur la minute la plus chargée des 5 dernières`, tones.traffic, 'traffic-peak')}${insightCard('database', 'Volume transféré', fmtBytes(s.bytes), `${number.format(s.total)} requêtes en 5 min`, 'good', 'traffic-volume')}${insightCard('route', 'Chemins actifs', number.format(liveData.topPaths.length), 'routes actives en 5 min', 'good', 'traffic-paths')}</section>`;
   const pathBars = compactBars(data.topPaths.slice(0, 8), (item) => `<code>${esc(item.path)}</code>`, (item) => item.requests);
   return `${periodNavigator()}${summary}<div class="subject-grid"><div class="subject-primary">${panel('Charge dans le temps', `Total des requêtes · granularité ${formatBucket(data.bucketMs)}`, signalChart(data.timeline, [{ key: 'total', label: 'Requêtes', className: 'human' }], 'requêtes / intervalle'))}</div><div class="subject-aside">${panel('Chemins les plus sollicités', 'Paramètres de requête exclus', pathBars)}${panel('Lecture rapide', 'Ce qui mérite un coup d’œil', `<div class="subject-facts"><div><span>Évolution</span><strong>${esc(evolutionLabel(signals.trafficDelta))}</strong></div><div><span>Réussite HTTP</span><strong>${percent(1 - signals.errorRate)}</strong></div><div><span>Latence p95</span><strong>${number.format(s.p95_ms || 0)} ms</strong></div></div>`)}</div></div>${detailEvents('Requêtes récentes', 'Drill-down technique, replié pour garder la page lisible', data.recent)}`;
 }

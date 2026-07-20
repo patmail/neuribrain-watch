@@ -32,7 +32,6 @@ export const config = Object.freeze({
   collectorIntervalMs: positiveInteger('OBSERVATORY_COLLECTOR_INTERVAL_MS', 1500, 250, 60000),
   openAiApiKey: process.env.OPENAI_API_KEY || '',
   openAiModel: modelName('OBSERVATORY_OPENAI_MODEL', 'gpt-5.6-sol'),
-  seedDemo: process.env.OBSERVATORY_SEED_DEMO === 'true',
   publicDir: path.join(root, 'public')
 });
 
@@ -43,8 +42,6 @@ export function assertProductionConfig(value = config) {
   if (value.authMode === 'access' && (!value.accessTeamDomain || !value.accessAudience || value.allowedEmails.length === 0)) {
     throw new Error('Configuration Cloudflare Access incomplete');
   }
-  if (value.demoMode && (value.authMode !== 'demo' || !value.seedDemo)) {
-    throw new Error('Le mode demo exige OBSERVATORY_AUTH_MODE=demo et OBSERVATORY_SEED_DEMO=true');
-  }
+  if (value.demoMode && value.authMode !== 'demo') throw new Error('Le mode demo exige OBSERVATORY_AUTH_MODE=demo');
   if (value.authMode === 'demo' && !value.demoMode) throw new Error('Authentification demo hors mode demo');
 }

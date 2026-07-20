@@ -197,7 +197,8 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(css, /\.metric-link \.incident-strip \{[^}]*margin-right: 18px/);
   assert.match(css, /\.subject-view main \{ padding-top: 12px; \}/);
   assert.match(css, /body\.overview-view, body\.subject-view \{ overflow-x: hidden; overflow-y: scroll; \}/);
-  assert.match(server, /dashboard\.topCountries = \[\.\.\.countries\.values\(\)\]/);
+  assert.match(server, /database\.getIpLocation\(ip\) \|\| geoLocator\.lookup\(ip\)/);
+  assert.doesNotMatch(server, /demoLocation|startDemoLive|seedDemoData/);
 });
 
 test('le p99 ne parait pas plus sain que le p95 a valeur egale', () => {

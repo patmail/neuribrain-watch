@@ -1,6 +1,6 @@
 {
   "name": "neuribrain-watch",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,9 +8,10 @@
     "build:vendor": "node scripts/build-vendor.mjs",
     "postinstall": "npm run build:vendor",
     "start": "node server.mjs",
-    "dev": "cross-env OBSERVATORY_AUTH_MODE=disabled OBSERVATORY_SEED_DEMO=true node --watch server.mjs",
+    "dev": "cross-env OBSERVATORY_AUTH_MODE=disabled node --watch server.mjs",
     "test": "node --test",
-    "seed": "node scripts/seed-demo.mjs"
+    "seed": "node scripts/seed-demo.mjs",
+    "demo:produce": "node scripts/demo-producer.mjs"
   },
   "dependencies": {
     "flag-icons": "7.5.0",
