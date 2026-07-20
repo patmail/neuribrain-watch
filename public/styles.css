@@ -159,7 +159,8 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .home-metrics .metric-link { cursor: pointer; }
 .home-metrics .metric-link:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(24,35,45,.1); }
 .home-metrics .metric-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.metric-arrow { position: absolute; right: 12px; bottom: 11px; width: 14px; height: 14px; color: var(--muted); opacity: .42; transition: opacity .2s ease, transform .2s ease; }
+.metric-link .incident-strip { margin-right: 18px; }
+.metric-arrow { position: absolute; right: 9px; bottom: 11px; width: 14px; height: 14px; color: var(--muted); opacity: .42; transition: opacity .2s ease, transform .2s ease; }
 .metric-link:hover .metric-arrow, .metric-link:focus-visible .metric-arrow { opacity: .85; transform: translate(2px,-2px); }
 @keyframes metric-data-pulse { 0% { color: inherit; transform: translateY(0); } 35% { color: var(--blue); transform: translateY(-1px); } 100% { color: inherit; transform: translateY(0); } }
 .ip-event-tools { display: grid; grid-template-columns: minmax(220px, 1fr) 230px; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: #f8fafb; }
@@ -170,11 +171,12 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .map-stage { overflow: hidden; }
 @media (min-width: 761px) {
   body.overview-view { overflow: hidden; }
+  .subject-view main { padding-top: 12px; }
+  .overview-view .ai-prompt-preview, .subject-view .ai-prompt-preview { min-height: 58px; margin-bottom: 9px; padding-top: 7px; padding-bottom: 7px; }
   .overview-view .workspace { height: 100vh; overflow: hidden; }
   .overview-view main { height: calc(100vh - 76px); display: flex; flex-direction: column; padding-top: 12px; padding-bottom: 12px; overflow: hidden; }
   .overview-view #filters-home:empty { display: none; }
   .overview-view #view { min-height: 0; display: flex; flex: 1 1 auto; flex-direction: column; }
-  .overview-view .ai-prompt-preview { min-height: 58px; margin-bottom: 9px; padding-top: 7px; padding-bottom: 7px; }
   .overview-view .home-metrics { flex: 0 0 auto; margin-bottom: 8px; }
   .overview-view .home-metrics .metric { min-height: 94px; padding: 8px 11px; }
   .overview-view .home-metrics .metric-head { gap: 5px; font-size: 11px; white-space: nowrap; }
@@ -191,14 +193,15 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .traffic-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, .8fr); gap: 10px; }
 .ip-view-layout { display: grid; gap: 10px; }
 .detail-signals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
-.signal-card { min-height: 118px; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 10px; padding: 12px; border: 1px solid #c9e3d7; border-left: 4px solid var(--green); border-radius: var(--radius); background: linear-gradient(125deg, #fff 55%, rgba(228,245,237,.44)); }
+.signal-card { min-height: 118px; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: stretch; gap: 10px; padding: 12px; border: 1px solid #c9e3d7; border-left: 4px solid var(--green); border-radius: var(--radius); background: linear-gradient(125deg, #fff 55%, rgba(228,245,237,.44)); }
 .signal-help { position: relative; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: var(--green); background: var(--green-soft); outline: none; cursor: help; }.signal-help > svg { width: 22px; height: 22px; }.signal-help::after { content: attr(data-tooltip); position: absolute; z-index: 80; top: calc(100% + 8px); left: 0; width: 220px; padding: 9px 10px; border-radius: 6px; color: #fff; background: #17212a; box-shadow: 0 8px 24px rgba(20,30,40,.22); font-size: 11px; font-weight: 500; line-height: 1.4; text-align: left; text-transform: none; pointer-events: none; opacity: 0; transform: translateY(-3px); transition: opacity .15s ease, transform .15s ease; }.signal-help:hover::after, .signal-help:focus::after { opacity: 1; transform: translateY(0); }
-.signal-card-link { position: relative; grid-template-columns: 34px minmax(0, 1fr) 18px; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }.signal-card-link:hover, .signal-card-link:focus-visible { z-index: 12; transform: translateY(-2px); box-shadow: 0 9px 24px rgba(24,35,45,.12); outline: none; }.signal-arrow { width: 15px; color: #9aa7b2; }
+.signal-card-link { position: relative; grid-template-columns: 34px minmax(0, 1fr) 18px; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }.signal-card-link:hover, .signal-card-link:focus-visible { z-index: 12; transform: translateY(-2px); box-shadow: 0 9px 24px rgba(24,35,45,.12); outline: none; }.signal-arrow { align-self: start; width: 15px; color: #9aa7b2; }
+.signal-card > div { min-width: 0; height: 100%; display: grid; grid-template-rows: auto auto minmax(27px, 1fr) auto; align-content: start; }
 .signal-card span, .signal-card strong, .signal-card small { display: block; }
 .signal-card span { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; }
 .signal-card strong { margin-top: 6px; font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
 .signal-card small { margin-top: 6px; color: var(--muted); font-size: 10px; line-height: 1.35; }
-.signal-card .incident-strip { margin-top: 8px; }.signal-card .incident-strip span { display: inline; color: inherit; font-size: 8px; }.signal-card .incident-strip b { font-size: 11px; }
+.signal-card .incident-strip { align-self: end; margin-top: 6px; }.signal-card .incident-strip span { display: inline; color: inherit; font-size: 8px; }.signal-card .incident-strip b { font-size: 11px; }
 .signal-card.tone-warning { border-color: #e9ce99; border-left-color: var(--amber); background: linear-gradient(125deg, #fff 50%, rgba(255,242,216,.65)); }
 .signal-card.tone-warning .signal-help { color: var(--amber); background: var(--amber-soft); }
 .signal-card.tone-critical { border-color: #e9bcbc; border-left-color: var(--red); background: linear-gradient(125deg, #fff 48%, rgba(254,234,234,.68)); }

@@ -126,7 +126,7 @@ function metric(label, value, detail, icon, tone = '', help = detail, key = '') 
   const incident = metricKey ? topicIncidentStatus(metricKey) : null;
   const target = metricKey ? targets[metricKey] : null;
   const navigation = target ? `role="button" tabindex="0" data-metric-view="${target[0]}" ${target[1] ? `data-metric-classification="${target[1]}"` : ''} data-metric-focus="${target[2]}" aria-label="${esc(label)}, ouvrir le détail"` : '';
-  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div>${metricKey ? '<span class="live-window"><i></i>Live 5 min</span>' : ''}<strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small>${incident ? `<div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div>` : ''}${target ? '<i class="metric-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
+  return `<article class="metric ${metricTone ? `tone-${metricTone}` : ''} ${target ? 'metric-link' : ''}" ${metricKey ? `data-metric="${esc(metricKey)}"` : ''} ${navigation}><div class="metric-head"><span>${esc(label)}</span><span class="metric-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span></div>${metricKey ? '<span class="live-window"><i></i>Live 5 min</span>' : ''}<strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small>${incident ? `<div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div>` : ''}${target ? '<i class="metric-arrow" data-lucide="chevron-right"></i>' : ''}</article>`;
 }
 
 function rawMetricTones(data) {
@@ -170,10 +170,26 @@ function reportTopics(scenario) {
   return Array.isArray(scenario?.topics) ? scenario.topics : (topics[scenario?.id] || []);
 }
 
-function topicIncidentStatus(topic) {
-  const reports = pendingReports().filter((scenario) => reportTopics(scenario).includes(topic));
+function reportPrimarySignal(scenario) {
+  const signals = {
+    'night-scanner': 'threats-active',
+    'backend-outage': 'errors-rate',
+    'distributed-scraping': 'automation-share'
+  };
+  return typeof scenario?.primarySignal === 'string' ? scenario.primarySignal : (signals[scenario?.id] || '');
+}
+
+function incidentStatus(reports) {
   const tone = reports.some((scenario) => reportTone(scenario) === 'critical') ? 'critical' : reports.length ? 'warning' : 'good';
   return { count: reports.length, tone };
+}
+
+function topicIncidentStatus(topic) {
+  return incidentStatus(pendingReports().filter((scenario) => reportTopics(scenario)[0] === topic));
+}
+
+function signalIncidentStatus(signal) {
+  return incidentStatus(pendingReports().filter((scenario) => reportPrimarySignal(scenario) === signal));
 }
 
 function pendingDashboardSignals(data = state.liveDashboard) {
@@ -572,15 +588,15 @@ function refreshReportViews() {
   const scheduledAlerts = document.querySelector('#scheduled-report-alerts');
   if (scheduledAlerts) scheduledAlerts.innerHTML = scheduledReportAlerts();
   document.querySelectorAll('[data-metric]').forEach((card) => updateIncidentStrip(card, card.dataset.metric));
-  document.querySelectorAll('[data-signal-card]').forEach((card) => updateIncidentStrip(card, signalDefinitions[card.dataset.signalCard]?.[2]));
+  document.querySelectorAll('[data-signal-card]').forEach((card) => updateIncidentStrip(card, card.dataset.signalCard));
   updateAiWatch();
   activateIcons();
 }
 
-function updateIncidentStrip(card, topic) {
+function updateIncidentStrip(card, key) {
   const strip = card?.querySelector('.incident-strip');
-  if (!strip || !topic) return;
-  const incident = topicIncidentStatus(topic);
+  if (!strip || !key) return;
+  const incident = card.dataset.signalCard ? signalIncidentStatus(key) : topicIncidentStatus(key);
   strip.classList.remove('tone-good', 'tone-warning', 'tone-critical');
   strip.classList.add(`tone-${incident.tone}`);
   strip.dataset.incidentCount = String(incident.count);
@@ -903,11 +919,10 @@ function overview(data, showMap = true, catalog = null) {
 function insightCard(icon, title, value, detail, tone = 'good', signal = '') {
   const definition = signalDefinitions[signal];
   const help = definition?.[1] || detail;
-  const topic = definition?.[2] || '';
-  const incident = topic ? topicIncidentStatus(topic) : { count: 0, tone: 'good' };
+  const incident = signal ? signalIncidentStatus(signal) : { count: 0, tone: 'good' };
   const resolvedTone = tone;
   const navigation = signal ? `role="button" tabindex="0" data-signal-open="${esc(signal)}" aria-label="${esc(title)}, ouvrir le dossier détaillé"` : '';
-  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${signal ? `data-signal-card="${esc(signal)}"` : ''} ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)} <em class="live-label">Live 5 min</em></span><strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small><div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div></div>${signal ? '<i class="signal-arrow" data-lucide="arrow-up-right"></i>' : ''}</article>`;
+  return `<article class="signal-card tone-${resolvedTone} ${signal ? 'signal-card-link' : ''}" ${signal ? `data-signal-card="${esc(signal)}"` : ''} ${navigation}><span class="signal-help" tabindex="0" data-tooltip="${esc(help)}" aria-label="${esc(help)}"><i data-lucide="${icon}"></i></span><div><span>${esc(title)} <em class="live-label">Live 5 min</em></span><strong data-live-value>${esc(value)}</strong><small data-live-detail>${esc(detail)}</small><div class="incident-strip tone-${incident.tone}" data-incident-count="${incident.count}"><span>Incidents ouverts</span><b>${number.format(incident.count)}</b></div></div>${signal ? '<i class="signal-arrow" data-lucide="chevron-right"></i>' : ''}</article>`;
 }
 
 function periodNavigator() {

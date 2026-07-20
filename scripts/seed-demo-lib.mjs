@@ -114,7 +114,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'night-scanner', title: 'Scan nocturne brutal', badge: 'Sécurité', icon: 'shield-alert', topics: ['threats'],
+      id: 'night-scanner', title: 'Scan nocturne brutal', badge: 'Sécurité', icon: 'shield-alert', topics: ['threats'], primarySignal: 'threats-active',
       summary: 'Une seule IP teste des milliers de chemins sensibles en moins d’une heure.', question: 'Explique-moi ce pic de requêtes suspectes.',
       range: '24h', host: '', classifications: ['scanner'], leadIp: '203.0.113.251', count: 7_200,
       start: now - 9 * HOUR, duration: 52 * 60_000,
@@ -129,7 +129,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'backend-outage', title: 'Incident applicatif', badge: 'Disponibilité', icon: 'triangle-alert', topics: ['errors', 'latency'],
+      id: 'backend-outage', title: 'Incident applicatif', badge: 'Disponibilité', icon: 'triangle-alert', topics: ['errors', 'latency'], primarySignal: 'errors-rate',
       summary: 'Une panne backend crée une vague de 502/503 et une forte latence.', question: 'Est-ce une attaque ou un problème applicatif ?',
       range: '24h', host: 'truemoment.fr', classifications: ['error'], leadIp: '192.0.2.241', count: 9_000,
       start: now - 19 * HOUR, duration: 44 * 60_000,
@@ -144,7 +144,7 @@ function scenarioDefinitions(now) {
       })
     },
     {
-      id: 'distributed-scraping', title: 'Scraping distribué', badge: 'Automatisation', icon: 'network', topics: ['automation'],
+      id: 'distributed-scraping', title: 'Scraping distribué', badge: 'Automatisation', icon: 'network', topics: ['automation'], primarySignal: 'automation-share',
       summary: 'Quarante IP aspirent le catalogue avec une cadence coordonnée.', question: 'Comment vois-tu que ce scraping est coordonné ?',
       range: '7d', host: 'neuribrain.com', classifications: ['automation'], leadIp: '198.51.100.241', count: 16_000,
       start: now - 3.4 * DAY, duration: 3.5 * HOUR,

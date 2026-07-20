@@ -184,11 +184,18 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(app, /data-live-value/);
   assert.match(app, /Incidents ouverts/);
   assert.match(app, /function topicIncidentStatus/);
+  assert.match(app, /function signalIncidentStatus/);
+  assert.match(app, /'backend-outage': 'errors-rate'/);
+  assert.match(app, /reportTopics\(scenario\)\[0\] === topic/);
+  assert.match(app, /signalIncidentStatus\(signal\)/);
   assert.match(app, /query\(\{ range: liveRange, classifications: allClassifications \}\)/);
   assert.match(app, /state\.liveDashboard \|\| api/);
   assert.match(app, /Graphiques et listes/);
   assert.doesNotMatch(app, /\['1h', 'Live'\]/);
   assert.match(css, /\.incident-strip/);
+  assert.match(css, /\.signal-card > div \{[^}]*grid-template-rows/);
+  assert.match(css, /\.metric-link \.incident-strip \{[^}]*margin-right: 18px/);
+  assert.match(css, /\.subject-view main \{ padding-top: 12px; \}/);
   assert.match(server, /dashboard\.topCountries = \[\.\.\.countries\.values\(\)\]/);
 });
 
