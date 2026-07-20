@@ -1,4 +1,5 @@
 const allClassifications = ['unknown', 'robot', 'scanner', 'automation', 'error'];
+const subjectViews = ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'];
 const reportAcknowledgementKey = 'neuribrain-watch-acknowledged-reports-v1';
 const signalAcknowledgementKey = 'neuribrain-watch-acknowledged-signals-v1';
 function readAcknowledgedReports() {
@@ -1271,7 +1272,6 @@ async function openIp(ip) {
 
 let liveRefreshBusy = false;
 async function refreshLiveData() {
-  const subjectViews = ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'];
   const subjectLive = subjectViews.includes(state.view) && state.range === '1h';
   if (liveRefreshBusy || !state.session || (!subjectLive && state.view !== 'overview') || document.hidden) return;
   liveRefreshBusy = true;
@@ -1333,6 +1333,7 @@ function setView(name) {
   if (state.view === 'overview') { state.host = ''; state.search = ''; }
   else state.classifications = [...allClassifications];
   document.body.classList.toggle('overview-view', state.view === 'overview');
+  document.body.classList.toggle('subject-view', subjectViews.includes(state.view));
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0]; document.querySelector('#view-eyebrow').textContent = titles[state.view][1];
   syncClassificationControls();
@@ -1375,6 +1376,8 @@ async function exploreScenario(id) {
   syncRangeControl();
   document.querySelector('#host').value = state.host;
   state.view = 'traffic';
+  document.body.classList.remove('overview-view');
+  document.body.classList.add('subject-view');
   history.replaceState(null, '', '#traffic');
   document.querySelectorAll('.nav a').forEach((link) => link.classList.toggle('active', link.dataset.view === state.view));
   document.querySelector('#view-title').textContent = titles[state.view][0];

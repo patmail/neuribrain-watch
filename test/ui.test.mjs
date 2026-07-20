@@ -133,6 +133,13 @@ test('les six tuiles ouvrent six pages metier sans les anciens filtres globaux',
   assert.match(html, /id="filters-home" hidden/);
 });
 
+test('les six vues metier utilisent une navigation de periode verticale', () => {
+  assert.match(app, /const subjectViews = \['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'\];/);
+  assert.match(app, /classList\.toggle\('subject-view', subjectViews\.includes\(state\.view\)\)/);
+  assert.match(css, /\.subject-view #view \{[^}]*grid-template-columns: 118px minmax\(0, 1fr\)/);
+  assert.match(css, /\.subject-view \.subject-ranges \{[^}]*flex-direction: column/);
+});
+
 test('chaque indicateur expose une explication au survol et au clavier', () => {
   assert.match(app, /class="metric-help/);
   assert.match(app, /data-tooltip/);
