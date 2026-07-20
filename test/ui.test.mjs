@@ -192,6 +192,11 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(server, /dashboard\.topCountries = \[\.\.\.countries\.values\(\)\]/);
 });
 
+test('le p99 ne parait pas plus sain que le p95 a valeur egale', () => {
+  assert.match(app, /latencyTone\(s\.p99_ms, 700, 1500\)/);
+  assert.match(app, /p99_ms \|\| 0\) >= 1500[\s\S]*p99_ms \|\| 0\) >= 700/);
+});
+
 test('l instance privee ne presente aucun rapport simule comme reel', () => {
   assert.match(app, /WATCH surveille vos données réelles/);
   assert.match(app, /Aucun rapport automatique enregistré/);
