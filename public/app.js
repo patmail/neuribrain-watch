@@ -172,7 +172,7 @@ function currentWatchReport() {
   const critical = alerts.some((alert) => alert.tone === 'critical');
   const facts = alerts.map((alert) => {
     const dossier = signalInvestigation(alert.signal, state.dashboard);
-    return `${dossier.title} : ${alert.items.length} élément${alert.items.length > 1 ? 's' : ''} non pris en compte`;
+    return `${dossier.title} : seuil d’alerte dépassé, détail disponible en temps réel dans l’indicateur associé`;
   });
   return {
     id: 'watch-current-summary', badge: 'Analyse continue', icon: critical ? 'shield-alert' : 'triangle-alert',
