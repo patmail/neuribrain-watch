@@ -196,6 +196,7 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(css, /\.signal-card > div \{[^}]*grid-template-rows/);
   assert.match(css, /\.metric-link \.incident-strip \{[^}]*margin-right: 18px/);
   assert.match(css, /\.subject-view main \{ padding-top: 12px; \}/);
+  assert.match(css, /body\.overview-view, body\.subject-view \{ overflow-x: hidden; overflow-y: scroll; \}/);
   assert.match(server, /dashboard\.topCountries = \[\.\.\.countries\.values\(\)\]/);
 });
 
@@ -236,7 +237,7 @@ test('le header WATCH ne propose plus de rechargement manuel', () => {
 });
 
 test('l accueil desktop tient dans le viewport et ses indicateurs sont navigables', () => {
-  assert.match(css, /body\.overview-view \{ overflow: hidden; \}/);
+  assert.match(css, /body\.overview-view, body\.subject-view \{ overflow-x: hidden; overflow-y: scroll; \}/);
   assert.match(css, /height: calc\(100vh - 76px\)/);
   assert.match(app, /data-metric-view/);
   assert.match(app, /data-metric-classification/);

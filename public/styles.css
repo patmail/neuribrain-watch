@@ -170,7 +170,7 @@ dialog { width: min(1040px, calc(100% - 24px)); max-height: calc(100vh - 40px); 
 .home-metrics + .map-panel .map-stage { height: clamp(490px, 62vh, 690px); }
 .map-stage { overflow: hidden; }
 @media (min-width: 761px) {
-  body.overview-view { overflow: hidden; }
+  body.overview-view, body.subject-view { overflow-x: hidden; overflow-y: scroll; }
   .subject-view main { padding-top: 12px; }
   .overview-view .ai-prompt-preview, .subject-view .ai-prompt-preview { min-height: 58px; margin-bottom: 9px; padding-top: 7px; padding-bottom: 7px; }
   .overview-view .workspace { height: 100vh; overflow: hidden; }
