@@ -1150,7 +1150,7 @@ async function load() {
     else {
       const requests = [
         api(`/api/dashboard?${query()}`),
-        api(`/api/dashboard?${query({ range: liveRange, classifications: allClassifications })}`),
+        state.liveDashboard || api(`/api/dashboard?${query({ range: liveRange, classifications: allClassifications })}`),
         state.view === 'overview' ? api(`/api/map?${query({ classifications: allClassifications })}`) : Promise.resolve(null),
         state.session.demo ? api('/api/demo/scenarios') : Promise.resolve(null)
       ];

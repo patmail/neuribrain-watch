@@ -185,6 +185,7 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(app, /Incidents ouverts/);
   assert.match(app, /function topicIncidentStatus/);
   assert.match(app, /query\(\{ range: liveRange, classifications: allClassifications \}\)/);
+  assert.match(app, /state\.liveDashboard \|\| api/);
   assert.match(app, /Graphiques et listes/);
   assert.doesNotMatch(app, /\['1h', 'Live'\]/);
   assert.match(css, /\.incident-strip/);
