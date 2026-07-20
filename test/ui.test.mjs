@@ -189,6 +189,7 @@ test('les tuiles separent le live fixe des incidents archives', () => {
   assert.match(app, /Graphiques et listes/);
   assert.doesNotMatch(app, /\['1h', 'Live'\]/);
   assert.match(css, /\.incident-strip/);
+  assert.match(server, /dashboard\.topCountries = \[\.\.\.countries\.values\(\)\]/);
 });
 
 test('l instance privee ne presente aucun rapport simule comme reel', () => {

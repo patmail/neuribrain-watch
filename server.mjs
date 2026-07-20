@@ -309,8 +309,20 @@ const server = http.createServer(async (request, response) => {
       });
     }
     if (url.pathname === '/api/dashboard') {
-      const dashboard = queryDashboard(database.raw, filters(url));
+      const dashboardFilters = filters(url);
+      const dashboard = queryDashboard(database.raw, dashboardFilters);
       dashboard.topIps = dashboard.topIps.map((item) => ({ ...item, client: parseClient(item.user_agent), location: config.demoMode ? demoLocation(item.ip) : geoLocator.lookup(item.ip) }));
+      if (config.demoMode) {
+        const countries = new Map();
+        for (const item of queryMapPoints(database.raw, dashboardFilters)) {
+          const country = demoLocation(item.ip).countryCode;
+          const current = countries.get(country) || { country, requests: 0, origins: 0 };
+          current.requests += Number(item.requests || 0);
+          current.origins += 1;
+          countries.set(country, current);
+        }
+        dashboard.topCountries = [...countries.values()].sort((left, right) => right.requests - left.requests).slice(0, 12);
+      }
       for (const key of ['recent', 'recentErrors', 'recentSlow', 'recentThreats', 'recentAutomation']) {
         dashboard[key] = dashboard[key].map((event) => ({ ...event, client: parseClient(event.user_agent) }));
       }
