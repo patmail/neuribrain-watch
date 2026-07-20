@@ -333,7 +333,9 @@ const server = http.createServer(async (request, response) => {
       }
       return result ? json(response, 200, result) : json(response, 404, { error: 'IP introuvable' });
     }
-    if (url.pathname === '/api/system') return json(response, 200, await getSystemStatus(config.databasePath));
+    if (url.pathname === '/api/system') return config.demoMode
+      ? json(response, 404, { error: 'Metriques systeme indisponibles dans la demonstration' })
+      : json(response, 200, await getSystemStatus(config.databasePath));
     if (url.pathname.startsWith('/api/')) return json(response, 404, { error: 'Introuvable' });
     return serveStatic(response, url.pathname);
   } catch (error) {

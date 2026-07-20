@@ -11,6 +11,7 @@ test('le runtime WATCH ne charge ni seed ni producteur synthetique', () => {
   assert.doesNotMatch(server, /seed-demo|demo-producer|demoLocation|startDemoLive|demoSystemStatus/);
   assert.doesNotMatch(config, /OBSERVATORY_SEED_DEMO|seedDemo/);
   assert.doesNotMatch(packageJson.scripts.start, /seed|demo|produc/i);
+  assert.match(server, /Metriques systeme indisponibles dans la demonstration/);
 });
 
 test('le producteur synthetique reste une commande explicite et separee', () => {
