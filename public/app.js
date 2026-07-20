@@ -1076,20 +1076,15 @@ async function load() {
 
 function updateSync(collector, demo = false) {
   const banner = document.querySelector('#sync-banner');
+  banner.hidden = true;
   if (demo) {
-    banner.hidden = true;
     document.querySelector('#demo-chip').hidden = false;
     document.querySelector('#side-status').textContent = 'Mode démonstration';
     document.querySelector('#side-updated').textContent = 'Scénario synthétique';
     return;
   }
-  banner.hidden = false;
   document.querySelector('#demo-chip').hidden = true;
   const healthy = collector.status === 'synced';
-  banner.className = `sync-banner ${collector.status === 'error' ? 'error' : healthy ? '' : 'warning'}`;
-  document.querySelector('#sync-title').textContent = healthy ? 'Journaux synchronises' : collector.status === 'error' ? 'Collecte interrompue' : 'Collecteur en attente';
-  document.querySelector('#sync-detail').textContent = healthy ? `${number.format(collector.accepted)} evenements integres depuis le demarrage` : (collector.error || 'Le journal Nginx sera pris en charge automatiquement');
-  document.querySelector('#sync-time').textContent = collector.lastCollectedAt ? fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--';
   document.querySelector('#side-status').textContent = healthy ? 'Collecte active' : 'Collecte a verifier';
   document.querySelector('#side-updated').textContent = collector.lastCollectedAt ? `Mis a jour ${fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit' })}` : 'En attente';
 }

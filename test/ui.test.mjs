@@ -165,6 +165,12 @@ test('l instance privee ne presente aucun rapport simule comme reel', () => {
   assert.match(app, /Aucune tâche automatique ni donnée simulée n’est active/);
 });
 
+test('le bandeau de synchronisation reste masque pour agrandir la carte', () => {
+  assert.match(app, /banner\.hidden = true/);
+  assert.doesNotMatch(app, /banner\.hidden = false/);
+  assert.match(app, /side-status/);
+});
+
 test('la carte live est bornee et anime les nouvelles requetes', () => {
   assert.match(app, /maxBounds: \[\[-179\.8, -60\], \[179\.8, 82\]\]/);
   assert.match(app, /renderWorldCopies: false/);
