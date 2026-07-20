@@ -46,7 +46,5 @@ export function startDemoLive(database, { intervalMs = 1300, retentionMs = 6 * 3
   emit();
   const eventTimer = setInterval(emit, intervalMs);
   const pruneTimer = setInterval(() => pruneDemoLive(database, Date.now(), retentionMs), 15 * 60e3);
-  eventTimer.unref();
-  pruneTimer.unref();
   return { stop() { clearInterval(eventTimer); clearInterval(pruneTimer); } };
 }
