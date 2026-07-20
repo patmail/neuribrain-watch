@@ -193,6 +193,12 @@ function reportCatalog() {
   return current ? [current, ...scenarios] : scenarios;
 }
 
+function reportStatus(tone, acknowledged = false) {
+  const label = acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS';
+  const icon = acknowledged ? 'check-circle-2' : tone === 'critical' ? 'octagon-alert' : tone === 'warning' ? 'triangle-alert' : 'circle-check';
+  return `<span class="report-row-status"><i data-lucide="${icon}"></i>${label}</span>`;
+}
+
 function saveAcknowledgedReports() {
   try { localStorage.setItem(reportAcknowledgementKey, JSON.stringify([...state.acknowledgedReports])); } catch { /* Demo acknowledgement remains in memory. */ }
 }
@@ -487,8 +493,7 @@ function scenarioHistory(catalog) {
   });
   const rows = ordered.map((scenario) => {
     const acknowledged = state.acknowledgedReports.has(scenario.id), tone = reportTone(scenario);
-    const statusLabel = acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS';
-    return `<button class="report-row tone-${tone} ${acknowledged ? 'acknowledged' : ''}" type="button" data-report-open="${esc(scenario.id)}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><span class="report-row-main"><span><b>${esc(scenario.title)}</b><small>${esc(scenario.analysis?.verdict || scenario.badge)}</small></span><em>${esc(scenario.summary)}</em></span><span class="report-row-meta"><strong>${number.format(scenario.eventCount)}</strong><small>événements</small></span><span class="report-row-status">${statusLabel}</span><i data-lucide="chevron-right"></i></button>`;
+    return `<button class="report-row tone-${tone} ${acknowledged ? 'acknowledged' : ''}" type="button" data-report-open="${esc(scenario.id)}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><span class="report-row-main"><span><b>${esc(scenario.title)}</b><small>${esc(scenario.analysis?.verdict || scenario.badge)}</small></span><em>${esc(scenario.summary)}</em></span><span class="report-row-meta"><strong>${number.format(scenario.eventCount)}</strong><small>événements</small></span>${reportStatus(tone, acknowledged)}<i data-lucide="chevron-right"></i></button>`;
   }).join('');
   const attentionCount = pending.length + pendingDashboardSignals().length;
   return `<div class="history-intro"><strong>${catalog.scenarios.length} rapports GPT-5.6</strong><span>${attentionCount} point${attentionCount > 1 ? 's' : ''} à examiner · ${number.format(catalog.eventCount)} événements analysés</span></div><div class="report-list">${rows}</div>`;
@@ -508,7 +513,7 @@ function reportDetail(scenario) {
     : tone === 'good' || acknowledged
       ? `<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>${acknowledged ? 'Rapport pris en compte' : 'Aucune action requise'}</span>`
       : `<button class="command-button primary" type="button" data-report-ack="${esc(scenario.id)}"><i data-lucide="check"></i>Prendre en compte</button>`;
-  return `<div class="report-detail"><button class="report-back" type="button" data-report-back><i data-lucide="arrow-left"></i>Rapports</button><div class="report-detail-head tone-${tone}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><div><span>${esc(scenario.badge)}</span><h3>${esc(report.verdict || scenario.title)}</h3><p>${esc(report.summary || scenario.summary)}</p></div><span class="report-row-status">${acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS'}</span></div><div class="report-detail-grid"><section><h4>Faits observés</h4>${analysisList(report.facts)}</section><section><h4>Impact</h4><p>${esc(report.impact || 'Aucun impact notable identifié.')}</p></section><section><h4>Recommandation</h4><p>${esc(report.recommendation || 'Poursuivre la surveillance.')}</p></section><section><h4>Cadre de l’analyse</h4><p>${number.format(scenario.eventCount)} événements · confiance ${esc(report.confidence || 'non précisée')}</p></section></div><footer><div class="report-footer-actions">${dataButton}${actionButton}</div>${acknowledgement}</footer></div>`;
+  return `<div class="report-detail"><button class="report-back" type="button" data-report-back><i data-lucide="arrow-left"></i>Rapports</button><div class="report-detail-head tone-${tone}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><div><span>${esc(scenario.badge)}</span><h3>${esc(report.verdict || scenario.title)}</h3><p>${esc(report.summary || scenario.summary)}</p></div>${reportStatus(tone, acknowledged)}</div><div class="report-detail-grid"><section><h4>Faits observés</h4>${analysisList(report.facts)}</section><section><h4>Impact</h4><p>${esc(report.impact || 'Aucun impact notable identifié.')}</p></section><section><h4>Recommandation</h4><p>${esc(report.recommendation || 'Poursuivre la surveillance.')}</p></section><section><h4>Cadre de l’analyse</h4><p>${number.format(scenario.eventCount)} événements · confiance ${esc(report.confidence || 'non précisée')}</p></section></div><footer><div class="report-footer-actions">${dataButton}${actionButton}</div>${acknowledgement}</footer></div>`;
 }
 
 function actionPlanSteps(recommendation) {

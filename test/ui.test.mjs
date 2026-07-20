@@ -102,6 +102,9 @@ test('les rapports dangereux restent visibles jusqu a leur acquittement', () => 
   assert.match(app, /Exécuter ces actions/);
   assert.match(app, /Démonstration sécurisée/);
   assert.match(html, /id="action-dialog"/);
+  assert.match(app, /function reportStatus/);
+  for (const icon of ['octagon-alert', 'triangle-alert', 'circle-check', 'check-circle-2']) assert.match(app, new RegExp(icon));
+  assert.match(css, /report-detail-head > \.report-row-status \{ align-self: start; \}/);
 });
 
 test('le compteur de carte ouvre le classement des pays', () => {
@@ -131,6 +134,7 @@ test('chaque indicateur expose une explication au survol et au clavier', () => {
   assert.match(app, /class="metric-help/);
   assert.match(app, /data-tooltip/);
   assert.match(app, /tabindex="0"/);
+  assert.match(css, /home-metrics \.metric:first-child \.metric-help::after/);
 });
 
 test('les indicateurs d accueil utilisent des signaux actionnables et ouvrent leur détail', () => {
