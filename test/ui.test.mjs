@@ -53,6 +53,8 @@ test('la carte utilise une periode visuelle et sa legende comme filtre', () => {
   assert.match(app, /data-map-range/);
   assert.match(app, /data-map-custom-range/);
   assert.match(html, /id="period-dialog"/);
+  assert.match(app, /<div class="map-stage"><div id="world-map"[^>]*><\/div>\$\{mapPeriodControls\(\)\}/);
+  assert.match(css, /\.map-period \{ position: absolute;/);
   assert.match(server, /normalizeRange\(url\.searchParams\.get\('range'\)\)/);
   assert.match(app, /data-map-classification/);
   assert.match(app, /function applyMapClassificationFilter/);

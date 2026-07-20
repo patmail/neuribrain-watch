@@ -454,7 +454,7 @@ function applyMapClassificationFilter(live = false) {
 }
 
 function mapPanel() {
-  return `<section class="panel map-panel">${mapPeriodControls()}<div class="map-stage"><button class="map-count map-count-overlay" id="map-count" type="button" aria-haspopup="dialog"><span>0 origine</span><i data-lucide="chevron-right"></i></button><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div>${mapLegend()}</div></section>`;
+  return `<section class="panel map-panel"><div class="map-stage"><div id="world-map" aria-label="Carte mondiale interactive des adresses IP"></div>${mapPeriodControls()}<button class="map-count map-count-overlay" id="map-count" type="button" aria-haspopup="dialog"><span>0 origine</span><i data-lucide="chevron-right"></i></button><div class="map-empty" id="map-empty" hidden>Aucune IP geolocalisable avec ces filtres</div>${mapLegend()}</div></section>`;
 }
 
 function countryFlag(code, name) {
