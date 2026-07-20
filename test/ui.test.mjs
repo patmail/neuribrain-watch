@@ -147,13 +147,22 @@ test('la fiche IP place l analyse sous les indicateurs et filtre sa chronologie'
   assert.match(app, /candidate\.querySelector\('table'\)/);
 });
 
-test('la demonstration actualise uniquement les donnees visibles en direct', () => {
+test('les instances privee et de demonstration actualisent uniquement les donnees visibles', () => {
   assert.match(app, /function refreshLiveData/);
+  assert.doesNotMatch(app, /liveRefreshBusy \|\| !state\.session\?\.demo/);
+  assert.match(app, /api\('\/api\/session'\)/);
+  assert.match(app, /updateSync\(session\.collector, session\.demo\)/);
   assert.match(app, /getSource\('traffic'\)\?\.setData/);
   assert.match(app, /setInterval\(refreshLiveData, 4000\)/);
   assert.doesNotMatch(app, /refreshLiveData[\s\S]{0,2500}load\(\)/);
   assert.match(app, /tone-warning/);
   assert.match(app, /tone-critical/);
+});
+
+test('l instance privee ne presente aucun rapport simule comme reel', () => {
+  assert.match(app, /WATCH surveille vos données réelles/);
+  assert.match(app, /Aucun rapport automatique enregistré/);
+  assert.match(app, /Aucune tâche automatique ni donnée simulée n’est active/);
 });
 
 test('la carte live est bornee et anime les nouvelles requetes', () => {

@@ -167,6 +167,13 @@ function updateAiWatch() {
   const title = document.querySelector('#ai-watch-title');
   const detail = document.querySelector('#ai-watch-detail');
   if (!banner || !title || !detail) return;
+  if (!state.session?.demo) {
+    banner.classList.remove('tone-warning', 'tone-critical');
+    banner.classList.add('tone-good');
+    title.textContent = 'WATCH surveille vos données réelles';
+    detail.textContent = 'Les indicateurs sont calculés en direct à partir des journaux de votre VPS.';
+    return;
+  }
   const pending = pendingReports();
   const tone = pending.some((scenario) => reportTone(scenario) === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
   banner.classList.remove('tone-good', 'tone-warning', 'tone-critical');
@@ -1036,6 +1043,15 @@ async function load() {
       if (scenarios) {
         state.scenarios = scenarios;
         document.querySelector('#history-content').innerHTML = scenarioHistory(scenarios);
+      } else if (!state.session.demo) {
+        document.querySelector('#history-content').innerHTML = '<div class="empty"><strong>Aucun rapport automatique enregistré</strong><span>Les analyses à la demande restent disponibles depuis les fiches IP. La planification GPT sera activée dans une prochaine étape.</span></div>';
+        const reportStatus = document.querySelector('#report-dialog .report-status');
+        if (reportStatus) {
+          reportStatus.className = 'report-status tone-good';
+          reportStatus.querySelector('strong').textContent = 'Planification disponible prochainement';
+          reportStatus.querySelector('span').textContent = 'Aucune tâche automatique ni donnée simulée n’est active sur cette instance privée.';
+          reportStatus.querySelector('small').textContent = 'Inactive';
+        }
       }
       updateAiWatch();
       if (state.view === 'overview') {
@@ -1177,12 +1193,14 @@ let liveRefreshBusy = false;
 async function refreshLiveData() {
   const subjectViews = ['traffic', 'errors', 'latency', 'threats', 'automation', 'origins'];
   const subjectLive = subjectViews.includes(state.view) && state.range === '1h';
-  if (liveRefreshBusy || !state.session?.demo || (!subjectLive && state.view !== 'overview') || document.hidden) return;
+  if (liveRefreshBusy || !state.session || (!subjectLive && state.view !== 'overview') || document.hidden) return;
   liveRefreshBusy = true;
   try {
-    const requests = [api(`/api/dashboard?${query()}`)];
+    const requests = [api('/api/session'), api(`/api/dashboard?${query()}`)];
     if (state.view === 'overview') requests.push(api(`/api/map?${query({ classifications: allClassifications })}`));
-    const [dashboard, mapData] = await Promise.all(requests);
+    const [session, dashboard, mapData] = await Promise.all(requests);
+    state.session = session;
+    updateSync(session.collector, session.demo);
     state.dashboard = dashboard;
     updateAiWatch();
     if (subjectLive) {
