@@ -13,14 +13,17 @@ import { parseClient } from './src/client.mjs';
 import { createGeoLocator } from './src/geo.mjs';
 import { createAnalyst } from './src/analyst.mjs';
 import { createAnalysisJobs } from './src/analysis-jobs.mjs';
-import { seedDemoData } from './scripts/seed-demo-lib.mjs';
+import { ensureDemoCatalog, seedDemoData } from './scripts/seed-demo-lib.mjs';
 import { demoLocation, demoSystemStatus } from './src/demo.mjs';
 import { startDemoLive } from './src/demo-live.mjs';
 
 assertProductionConfig();
 const database = openDatabase(config.databasePath);
 const geoLocator = await createGeoLocator(config.geoDatabasePath);
-if (config.seedDemo && Number(database.raw.prepare('SELECT COUNT(*) count FROM events').get().count) === 0) seedDemoData(database);
+if (config.seedDemo) {
+  if (Number(database.raw.prepare('SELECT COUNT(*) count FROM events').get().count) === 0) seedDemoData(database);
+  else ensureDemoCatalog(database);
+}
 const collector = createCollector({
   database,
   logPath: config.logPath,

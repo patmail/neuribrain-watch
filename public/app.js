@@ -158,6 +158,41 @@ function pendingReports() {
   return dangerousReports().filter((scenario) => !state.acknowledgedReports.has(scenario.id));
 }
 
+function pendingDashboardSignals(data = state.dashboard) {
+  if (!data?.summary) return [];
+  return Object.entries(primaryTopicSignal).flatMap(([topic, signal]) => {
+    const items = pendingSignalItems(signal, data);
+    return items.length ? [{ topic, signal, items, tone: signalTone(signal, data) }] : [];
+  });
+}
+
+function currentWatchReport() {
+  const alerts = pendingDashboardSignals();
+  if (!alerts.length) return null;
+  const critical = alerts.some((alert) => alert.tone === 'critical');
+  const facts = alerts.map((alert) => {
+    const dossier = signalInvestigation(alert.signal, state.dashboard);
+    return `${dossier.title} : ${alert.items.length} élément${alert.items.length > 1 ? 's' : ''} non pris en compte`;
+  });
+  return {
+    id: 'watch-current-summary', badge: 'Analyse continue', icon: critical ? 'shield-alert' : 'triangle-alert',
+    title: 'Synthèse de la veille actuelle', summary: `GPT-5.6 a regroupé ${alerts.length} indicateur${alerts.length > 1 ? 's' : ''} nécessitant votre attention.`,
+    eventCount: Number(state.dashboard?.summary?.total || 0), analyzedAt: Date.now(), liveSummary: true,
+    analysis: {
+      severity: critical ? 'critique' : 'modérée', confidence: 'élevée', verdict: critical ? 'Anomalies prioritaires détectées' : 'Points de vigilance détectés',
+      summary: 'Cette synthèse relie directement les alertes du WATCH Center aux preuves disponibles dans les écrans détaillés.', facts,
+      impact: critical ? 'Au moins un indicateur dépasse un seuil critique et mérite une vérification immédiate.' : 'Les seuils de vigilance sont dépassés sans preuve d’une interruption générale du service.',
+      recommendation: 'Examiner chaque indicateur signalé, confirmer la cause dans le journal associé, puis appliquer uniquement les actions validées avec contrôle et possibilité de retour arrière.'
+    }
+  };
+}
+
+function reportCatalog() {
+  const scenarios = [...(state.scenarios?.scenarios || [])];
+  const current = currentWatchReport();
+  return current ? [current, ...scenarios] : scenarios;
+}
+
 function saveAcknowledgedReports() {
   try { localStorage.setItem(reportAcknowledgementKey, JSON.stringify([...state.acknowledgedReports])); } catch { /* Demo acknowledgement remains in memory. */ }
 }
@@ -174,15 +209,18 @@ function updateAiWatch() {
     detail.textContent = 'Les indicateurs sont calculés en direct à partir des journaux de votre VPS.';
     return;
   }
-  const pending = pendingReports();
-  const tone = pending.some((scenario) => reportTone(scenario) === 'critical') ? 'critical' : pending.length ? 'warning' : 'good';
+  const dashboardSignals = pendingDashboardSignals();
+  const storedReports = pendingReports();
+  const attentionCount = dashboardSignals.length + storedReports.length;
+  const watchTone = dashboardSignals.some((signal) => signal.tone === 'critical') || storedReports.some((report) => reportTone(report) === 'critical')
+    ? 'critical' : attentionCount ? 'warning' : 'good';
   banner.classList.remove('tone-good', 'tone-warning', 'tone-critical');
-  banner.classList.add(`tone-${tone}`);
-  title.textContent = pending.length
-    ? `GPT-5.6 veille : ${pending.length} rapport${pending.length > 1 ? 's' : ''} à prendre en compte`
+  banner.classList.add(`tone-${watchTone}`);
+  title.textContent = attentionCount
+    ? `GPT-5.6 veille : ${attentionCount} point${attentionCount > 1 ? 's' : ''} à examiner`
     : 'GPT-5.6 veille : votre système est sous contrôle';
-  detail.textContent = pending.length
-    ? 'Une analyse demande votre attention. Ouvrez l’historique, vérifiez le rapport puis prenez-le en compte.'
+  detail.textContent = attentionCount
+    ? `${dashboardSignals.length} indicateur${dashboardSignals.length > 1 ? 's' : ''} actif${dashboardSignals.length > 1 ? 's' : ''} et ${storedReports.length} rapport${storedReports.length > 1 ? 's' : ''} mémorisé${storedReports.length > 1 ? 's' : ''} demandent votre attention.`
     : 'Tous les rapports prioritaires ont été consultés et pris en compte.';
 }
 
@@ -267,7 +305,8 @@ function renderAnalysisReport(payload, target) {
     ? `data-analysis-ip="${esc(target.ip)}" data-analysis-range="${esc(target.range)}" data-analysis-refresh="true"`
     : `data-analysis-event="${esc(target.id)}" data-analysis-refresh="true"`;
   const stale = payload.stale ? '<div class="analysis-stale"><strong>Données plus récentes disponibles</strong><span>Ce rapport reste consultable, mais de nouvelles requêtes sont arrivées sur la période. Actualise-le pour les intégrer.</span></div>' : '';
-  return `<div class="analysis-report">
+  const remediation = report.recommendation ? `<div class="analysis-remediation"><span>GPT-5.6 propose une remédiation contrôlée</span><button class="command-button action-command" type="button" data-action-title="${esc(report.verdict)}" data-action-text="${esc(report.recommendation)}"><i data-lucide="wand-sparkles"></i>Exécuter ces actions</button></div>` : '';
+  return `<div class="analysis-report">${remediation}
     <div class="analysis-scope">${scope}</div>${stale}
     <div class="analysis-verdict"><div><span class="analysis-severity ${esc(report.severity)}">${esc(report.severity)}</span><h3>${esc(report.verdict)}</h3><p>${esc(report.summary)}</p></div><span class="confidence">Confiance ${esc(report.confidence)}</span></div>
     <div class="analysis-grid"><section><h3>Faits déterminants</h3>${analysisList(report.facts)}</section><section><h3>Contradictions</h3>${analysisList(report.contradictions)}</section><section><h3>Hypothèses</h3>${analysisList(report.hypotheses)}</section><section><h3>Contexte réseau</h3><p>${esc(report.network_context)}</p></section></div>
@@ -437,10 +476,12 @@ function updateCountryRanking(mapData) {
 }
 
 function scenarioHistory(catalog) {
-  if (!catalog?.scenarios?.length) return '';
+  const visibleReports = reportCatalog();
+  if (!visibleReports.length) return '<div class="empty"><strong>Aucun rapport disponible</strong><span>La prochaine veille automatique alimentera cet historique.</span></div>';
+  catalog = { ...(catalog || {}), scenarios: visibleReports, eventCount: catalog?.eventCount || state.dashboard?.summary?.total || 0 };
   const pending = pendingReports();
   const priority = { critical: 0, warning: 1, good: 2 };
-  const ordered = [...catalog.scenarios].sort((left, right) => {
+  const ordered = [...visibleReports].sort((left, right) => {
     const leftAck = state.acknowledgedReports.has(left.id), rightAck = state.acknowledgedReports.has(right.id);
     return Number(leftAck) - Number(rightAck) || priority[reportTone(left)] - priority[reportTone(right)] || Number(right.analyzedAt || 0) - Number(left.analyzedAt || 0);
   });
@@ -449,12 +490,51 @@ function scenarioHistory(catalog) {
     const statusLabel = acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS';
     return `<button class="report-row tone-${tone} ${acknowledged ? 'acknowledged' : ''}" type="button" data-report-open="${esc(scenario.id)}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><span class="report-row-main"><span><b>${esc(scenario.title)}</b><small>${esc(scenario.analysis?.verdict || scenario.badge)}</small></span><em>${esc(scenario.summary)}</em></span><span class="report-row-meta"><strong>${number.format(scenario.eventCount)}</strong><small>événements</small></span><span class="report-row-status">${statusLabel}</span><i data-lucide="chevron-right"></i></button>`;
   }).join('');
-  return `<div class="history-intro"><strong>${catalog.scenarios.length} rapports GPT-5.6</strong><span>${pending.length} à prendre en compte · ${number.format(catalog.eventCount)} événements analysés</span></div><div class="report-list">${rows}</div>`;
+  const attentionCount = pending.length + pendingDashboardSignals().length;
+  return `<div class="history-intro"><strong>${catalog.scenarios.length} rapports GPT-5.6</strong><span>${attentionCount} point${attentionCount > 1 ? 's' : ''} à examiner · ${number.format(catalog.eventCount)} événements analysés</span></div><div class="report-list">${rows}</div>`;
 }
 
 function reportDetail(scenario) {
-  const report = scenario?.analysis || {}, acknowledged = state.acknowledgedReports.has(scenario.id), tone = reportTone(scenario);
-  return `<div class="report-detail"><button class="report-back" type="button" data-report-back><i data-lucide="arrow-left"></i>Historique</button><div class="report-detail-head tone-${tone}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><div><span>${esc(scenario.badge)}</span><h3>${esc(report.verdict || scenario.title)}</h3><p>${esc(report.summary || scenario.summary)}</p></div><span class="report-row-status">${acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS'}</span></div><div class="report-detail-grid"><section><h4>Faits observés</h4>${analysisList(report.facts)}</section><section><h4>Impact</h4><p>${esc(report.impact || 'Aucun impact notable identifié.')}</p></section><section><h4>Recommandation</h4><p>${esc(report.recommendation || 'Poursuivre la surveillance.')}</p></section><section><h4>Cadre de l’analyse</h4><p>${number.format(scenario.eventCount)} événements · confiance ${esc(report.confidence || 'non précisée')}</p></section></div><footer><button class="command-button" type="button" data-demo-scenario="${esc(scenario.id)}"><i data-lucide="activity"></i>Voir les données</button>${tone === 'good' || acknowledged ? `<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>${acknowledged ? 'Rapport pris en compte' : 'Aucune action requise'}</span>` : `<button class="command-button primary" type="button" data-report-ack="${esc(scenario.id)}"><i data-lucide="check"></i>Prendre en compte</button>`}</footer></div>`;
+  const report = scenario?.analysis || {};
+  const acknowledged = state.acknowledgedReports.has(scenario.id);
+  const tone = reportTone(scenario);
+  const dataButton = scenario.liveSummary
+    ? '<button class="command-button" type="button" data-report-dashboard><i data-lucide="layout-dashboard"></i>Voir les indicateurs</button>'
+    : `<button class="command-button" type="button" data-demo-scenario="${esc(scenario.id)}"><i data-lucide="activity"></i>Voir les données</button>`;
+  const actionButton = report.recommendation
+    ? `<button class="command-button action-command" type="button" data-action-plan="${esc(scenario.id)}"><i data-lucide="wand-sparkles"></i>Exécuter ces actions</button>` : '';
+  const acknowledgement = scenario.liveSummary
+    ? '<span class="report-acknowledged"><i data-lucide="info"></i>À traiter depuis les indicateurs</span>'
+    : tone === 'good' || acknowledged
+      ? `<span class="report-acknowledged"><i data-lucide="check-circle-2"></i>${acknowledged ? 'Rapport pris en compte' : 'Aucune action requise'}</span>`
+      : `<button class="command-button primary" type="button" data-report-ack="${esc(scenario.id)}"><i data-lucide="check"></i>Prendre en compte</button>`;
+  return `<div class="report-detail"><button class="report-back" type="button" data-report-back><i data-lucide="arrow-left"></i>Rapports</button><div class="report-detail-head tone-${tone}"><span class="report-row-icon"><i data-lucide="${esc(scenario.icon || 'file-search')}"></i></span><div><span>${esc(scenario.badge)}</span><h3>${esc(report.verdict || scenario.title)}</h3><p>${esc(report.summary || scenario.summary)}</p></div><span class="report-row-status">${acknowledged ? 'Pris en compte' : tone === 'critical' ? 'Prioritaire' : tone === 'warning' ? 'À surveiller' : 'RAS'}</span></div><div class="report-detail-grid"><section><h4>Faits observés</h4>${analysisList(report.facts)}</section><section><h4>Impact</h4><p>${esc(report.impact || 'Aucun impact notable identifié.')}</p></section><section><h4>Recommandation</h4><p>${esc(report.recommendation || 'Poursuivre la surveillance.')}</p></section><section><h4>Cadre de l’analyse</h4><p>${number.format(scenario.eventCount)} événements · confiance ${esc(report.confidence || 'non précisée')}</p></section></div><footer><div class="report-footer-actions">${dataButton}${actionButton}</div>${acknowledgement}</footer></div>`;
+}
+
+function actionPlanSteps(recommendation) {
+  return ['Valider le diagnostic et les preuves associées', recommendation || 'Appliquer la recommandation validée', 'Contrôler le résultat et préparer le retour arrière'];
+}
+
+function openActionPlan(title, recommendation) {
+  const dialog = document.querySelector('#action-dialog');
+  document.querySelector('#action-dialog-title').textContent = title || 'Plan d’action';
+  document.querySelector('#action-dialog-content').innerHTML = `<div class="action-safety"><i data-lucide="shield-check"></i><div><strong>Démonstration sécurisée</strong><span>Aucune infrastructure réelle ne sera modifiée. Cette simulation montre le circuit d’approbation destiné à Codex.</span></div></div><ol class="action-steps">${actionPlanSteps(recommendation).map((step, index) => `<li data-action-step="${index}"><span>${index + 1}</span><div><strong>${esc(step)}</strong><small>En attente de validation</small></div><i data-lucide="circle-dashed"></i></li>`).join('')}</ol><div class="action-guardrails"><strong>Contrôles avant exécution réelle</strong><span>Périmètre borné · sauvegarde · commandes proposées · approbation humaine · vérification · rollback</span></div><footer><button class="command-button" type="button" data-action-cancel>Annuler</button><button class="command-button primary" type="button" data-action-simulate><i data-lucide="play"></i>Simuler l’exécution sécurisée</button></footer>`;
+  dialog.showModal();
+  activateIcons();
+}
+
+async function simulateActionPlan(button) {
+  button.disabled = true;
+  const steps = [...document.querySelectorAll('[data-action-step]')];
+  for (const step of steps) {
+    step.classList.add('running');
+    step.querySelector('small').textContent = 'Contrôle par Codex…';
+    await new Promise((resolve) => setTimeout(resolve, 420));
+    step.classList.remove('running'); step.classList.add('complete');
+    step.querySelector('small').textContent = 'Étape simulée et vérifiée';
+  }
+  button.innerHTML = '<i data-lucide="check-check"></i>Simulation terminée';
+  activateIcons();
 }
 
 function scheduledReportAlerts() {
@@ -1332,6 +1412,7 @@ document.querySelector('#ai-reports').addEventListener('click', async () => {
 document.querySelector('#report-close').addEventListener('click', () => document.querySelector('#report-dialog').close());
 document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
 document.querySelector('#signal-dialog-close').addEventListener('click', () => { document.querySelector('#signal-dialog').close(); state.activeSignalItem = ''; });
+document.querySelector('#action-dialog-close').addEventListener('click', () => document.querySelector('#action-dialog').close());
 document.querySelector('#period-close').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-cancel').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-value').addEventListener('input', refreshPeriodEditor);
@@ -1350,6 +1431,18 @@ document.querySelector('#period-form').addEventListener('submit', (event) => {
   load();
 });
 document.addEventListener('click', (event) => {
+  const actionPlan = event.target.closest('[data-action-plan]');
+  if (actionPlan) {
+    const scenario = reportCatalog().find((item) => item.id === actionPlan.dataset.actionPlan);
+    if (scenario) openActionPlan(scenario.analysis?.verdict || scenario.title, scenario.analysis?.recommendation);
+    return;
+  }
+  const actionText = event.target.closest('[data-action-text]');
+  if (actionText) { openActionPlan(actionText.dataset.actionTitle, actionText.dataset.actionText); return; }
+  if (event.target.closest('[data-action-cancel]')) { document.querySelector('#action-dialog').close(); return; }
+  const actionSimulation = event.target.closest('[data-action-simulate]');
+  if (actionSimulation) { simulateActionPlan(actionSimulation); return; }
+  if (event.target.closest('[data-report-dashboard]')) { document.querySelector('#history-dialog').close(); setView('overview'); return; }
   const signalOpen = event.target.closest('[data-signal-open]');
   if (signalOpen && !event.target.closest('.signal-help')) {
     state.activeSignal = signalOpen.dataset.signalOpen;
@@ -1429,7 +1522,7 @@ document.addEventListener('click', (event) => {
   }
   const reportOpen = event.target.closest('[data-report-open]');
   if (reportOpen) {
-    const scenario = state.scenarios?.scenarios?.find((item) => item.id === reportOpen.dataset.reportOpen);
+    const scenario = reportCatalog().find((item) => item.id === reportOpen.dataset.reportOpen);
     if (!scenario) return;
     const reportDialog = document.querySelector('#report-dialog');
     if (reportDialog?.open) reportDialog.close();
@@ -1447,7 +1540,7 @@ document.addEventListener('click', (event) => {
   if (reportAck) {
     state.acknowledgedReports.add(reportAck.dataset.reportAck);
     saveAcknowledgedReports();
-    const scenario = state.scenarios?.scenarios?.find((item) => item.id === reportAck.dataset.reportAck);
+    const scenario = reportCatalog().find((item) => item.id === reportAck.dataset.reportAck);
     document.querySelector('#history-content').innerHTML = reportDetail(scenario);
     updateAiWatch();
     activateIcons();

@@ -8,13 +8,13 @@ donner au modèle un accès direct aux journaux, à SQLite ou au serveur.
 
 - Source restaurée le 19 juillet 2026 depuis la dernière sauvegarde VPS locale vérifiée.
 - Données de production, journaux, bases SQLite, secrets et configuration d'identité exclus.
-- Version de référence : `0.12.0`.
-- Build reproductible et 55 tests automatisés réussis.
+- Version de référence : `0.16.0`.
+- Build reproductible et 59 tests automatisés réussis.
 - Projet privé en cours de préparation pour l'OpenAI Build Week 2026.
 
 Le produit déployé reste protégé par Cloudflare Access et par une validation JWT applicative.
 Le mode de démonstration local n'utilise que des événements synthétiques. Son jeu de données
-contient 336 744 requêtes sur un an, un trafic saisonnier avec plusieurs vagues et incidents historiques, et six scénarios guidés avec analyses IA préchargées :
+contient environ 355 000 requêtes sur un an, un trafic saisonnier avec plusieurs vagues et incidents historiques, et six scénarios guidés avec analyses IA préchargées :
 campagne légitime, scan nocturne, panne applicative, scraping distribué, crawl de moteurs et
 tâche programmée.
 
@@ -30,7 +30,8 @@ tâche programmée.
 - accueil volontairement épuré : assistant GPT, six signaux actionnables et carte mondiale ;
 - débit et comparaison temporelle, taux d’erreur, latence p95, menaces par origine distincte,
   part automatisée et nouvelles origines dans l’historique disponible ;
-- veille GPT-5.6 proactive, historique en liste et acquittement des rapports prioritaires de démonstration ;
+- veille GPT-5.6 proactive, synthèse cohérente avec les six indicateurs, historique en liste et acquittement des rapports prioritaires de démonstration ;
+- prévisualisation sécurisée d'un circuit de remédiation GPT-5.6/Codex avec approbation, vérification et rollback, sans mutation réelle depuis la démo publique ;
 - tags et suppression ciblée d'une IP ;
 - analyses GPT-5.6 d'une IP ou d'un événement avec dossier borné ;
 - Structured Outputs, cache local, file asynchrone et `store: false` ;

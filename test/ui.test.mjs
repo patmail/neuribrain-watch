@@ -97,6 +97,11 @@ test('les rapports dangereux restent visibles jusqu a leur acquittement', () => 
   assert.match(app, /reportAcknowledgementKey/);
   assert.match(app, /report-list/);
   assert.match(server, /analysis: cached\?\.analysis/);
+  assert.match(app, /function currentWatchReport/);
+  assert.match(app, /pendingDashboardSignals/);
+  assert.match(app, /Exécuter ces actions/);
+  assert.match(app, /Démonstration sécurisée/);
+  assert.match(html, /id="action-dialog"/);
 });
 
 test('le compteur de carte ouvre le classement des pays', () => {

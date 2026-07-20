@@ -28,7 +28,8 @@ function gaussian(value, center, width) {
 // Les vagues restent déterministes afin que captures, tests et analyses soient reproductibles.
 export function annualTrafficProfile(ageDays) {
   const recency = 0.72 + 0.75 * (1 - ageDays / 365);
-  const seasonality = 1 + 0.18 * Math.sin((ageDays / 365) * Math.PI * 4 + 0.6);
+  const seasonality = 1 + 0.18 * Math.sin((ageDays / 365) * Math.PI * 4 + 0.6)
+    + 0.09 * Math.sin(ageDays * Math.PI / 3.5 + 0.4);
   const weight = Math.max(0.22,
     recency * seasonality
     + 1.15 * gaussian(ageDays, 42, 4)
@@ -42,16 +43,19 @@ export function annualTrafficProfile(ageDays) {
   return {
     weight,
     latencyFactor: 1
+      + 0.38 * gaussian(ageDays, 6, 1.4)
+      + 0.72 * gaussian(ageDays, 17, 1.8)
+      + 0.46 * gaussian(ageDays, 26, 1.3)
       + 0.34 * gaussian(ageDays, 42, 7)
       + 1.65 * gaussian(ageDays, 142, 6)
       + 0.48 * gaussian(ageDays, 214, 10)
       + 0.72 * gaussian(ageDays, 278, 8)
       + 1.08 * gaussian(ageDays, 330, 6)
       + 0.12 * Math.sin((ageDays / 365) * Math.PI * 8 + 1.1),
-    scannerRate: 0.006 + 0.34 * gaussian(ageDays, 330, 4),
-    robotRate: 0.13 + 0.48 * gaussian(ageDays, 278, 6),
-    automationRate: 0.055 + 0.38 * gaussian(ageDays, 214, 9),
-    errorRate: 0.007 + 0.29 * gaussian(ageDays, 142, 5)
+    scannerRate: 0.006 + 0.045 * gaussian(ageDays, 5, 1.2) + 0.028 * gaussian(ageDays, 15, 1.6) + 0.052 * gaussian(ageDays, 25, 1.1) + 0.34 * gaussian(ageDays, 330, 4),
+    robotRate: 0.13 + 0.10 * gaussian(ageDays, 8, 2.2) + 0.16 * gaussian(ageDays, 22, 1.8) + 0.48 * gaussian(ageDays, 278, 6),
+    automationRate: 0.055 + 0.12 * gaussian(ageDays, 4, 1.4) + 0.19 * gaussian(ageDays, 13, 1.7) + 0.14 * gaussian(ageDays, 27, 1.3) + 0.38 * gaussian(ageDays, 214, 9),
+    errorRate: 0.007 + 0.055 * gaussian(ageDays, 7, 1.2) + 0.035 * gaussian(ageDays, 16, 1.5) + 0.072 * gaussian(ageDays, 24, 1.1) + 0.29 * gaussian(ageDays, 142, 5)
   };
 }
 
@@ -219,6 +223,53 @@ function addScenarioEvents(events, scenario, random, scale) {
   return count;
 }
 
+function addArchivePulseEvents(events, now, random, scale = 1) {
+  const pulses = [
+    ['error', 5, 900], ['error', 12, 1_350], ['error', 20, 720], ['error', 27, 1_650],
+    ['scanner', 4, 780], ['scanner', 10, 1_180], ['scanner', 18, 640], ['scanner', 25, 1_420],
+    ['automation', 3, 1_100], ['automation', 9, 1_850], ['automation', 16, 1_250], ['automation', 24, 2_300],
+    ['latency', 6, 520], ['latency', 14, 860], ['latency', 22, 690], ['latency', 28, 1_050]
+  ];
+  let sequence = 0;
+  for (const [kind, ageDays, sourceCount] of pulses) {
+    const count = Math.max(1, Math.round(sourceCount * scale));
+    const duration = kind === 'automation' ? 5 * HOUR : kind === 'latency' ? 3 * HOUR : 2 * HOUR;
+    const startedAt = now - ageDays * DAY - duration / 2;
+    for (let index = 0; index < count; index += 1) {
+      const position = count === 1 ? 0 : index / (count - 1);
+      const ip = documentationIp((index + sequence) % 3, 20 + ((index + sequence) % 180));
+      let userAgent = browserAgents[index % browserAgents.length];
+      let path = normalPaths[index % normalPaths.length];
+      let status = 200;
+      let requestMs = 20 + Math.floor(random() * 110);
+      if (kind === 'error') { status = index % 3 ? 503 : 502; requestMs = 900 + Math.floor(random() * 2_800); }
+      if (kind === 'scanner') { userAgent = 'masscan/1.3'; path = scannerPaths[index % scannerPaths.length]; status = index % 11 ? 404 : 429; }
+      if (kind === 'automation') { userAgent = index % 2 ? 'curl/8.7.1' : 'python-requests/2.32'; path = `/api/catalogue/archive-${index % 180}`; }
+      if (kind === 'latency') requestMs = 1_100 + Math.floor(random() * 4_800);
+      events.push(makeEvent({ occurredAt: startedAt + position * duration + Math.floor(random() * 1200), host: index % 3 ? 'neuribrain.com' : 'truemoment.fr', ip, country: countries[(index + sequence) % countries.length], path, status, bytes: 500 + Math.floor(random() * 22_000), requestMs, userAgent, cfRay: `demo-archive-${kind}-${sequence++}` }));
+    }
+  }
+}
+
+export function ensureDemoCatalog(database, now = Date.now()) {
+  const scenarios = scenarioDefinitions(now);
+  for (const scenario of scenarios) {
+    const count = Number(database.raw.prepare('SELECT COUNT(*) count FROM events WHERE cf_ray LIKE ?').get(`demo-${scenario.id}-%`).count);
+    scenario.actualCount = count || scenario.count;
+    if (!database.getIpAnalysis(scenario.leadIp, scenario.range)) {
+      const snapshot = queryIpSnapshot(database.raw, scenario.leadIp, scenario.range, now);
+      if (snapshot) database.setIpAnalysis(scenario.leadIp, scenario.range, snapshot, model, scenario.analysis, { input_tokens: 2100, output_tokens: 610, total_tokens: 2710 });
+    }
+  }
+  const catalog = scenarios.map(({ analysis, count, actualCount, ...scenario }) => ({ ...scenario, eventCount: actualCount, analysisAvailable: true }));
+  const stats = database.raw.prepare('SELECT COUNT(*) count, MAX(occurred_at) latest FROM events').get();
+  database.setMeta('demo_dataset_version', '5');
+  database.setMeta('demo_generated_at', Number(stats.latest) || now);
+  database.setMeta('demo_event_count', Number(stats.count) || 0);
+  database.setMeta('demo_scenarios', JSON.stringify(catalog));
+  return catalog;
+}
+
 export function seedDemoData(database, baselineCount = 260_000, now = Date.now(), options = {}) {
   const random = randomFactory();
   const sampleAgeDays = annualAgeSampler(random);
@@ -247,6 +298,7 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
 
   const scenarios = scenarioDefinitions(now);
   for (const scenario of scenarios) scenario.actualCount = addScenarioEvents(events, scenario, random, scenarioScale);
+  addArchivePulseEvents(events, now, random, scenarioScale);
   events.sort((left, right) => left.occurredAt - right.occurredAt);
   database.insertMany(events);
 
@@ -258,10 +310,6 @@ export function seedDemoData(database, baselineCount = 260_000, now = Date.now()
     for (const row of recent) database.setEventAnalysis(row.id, model, scenario.analysis, { input_tokens: 820, output_tokens: 390, total_tokens: 1210 });
   }
 
-  const catalog = scenarios.map(({ analysis, count, actualCount, ...scenario }) => ({ ...scenario, eventCount: actualCount, analysisAvailable: true }));
-  database.setMeta('demo_dataset_version', '4');
-  database.setMeta('demo_generated_at', now);
-  database.setMeta('demo_event_count', events.length);
-  database.setMeta('demo_scenarios', JSON.stringify(catalog));
+  ensureDemoCatalog(database, now);
   return events.length;
 }

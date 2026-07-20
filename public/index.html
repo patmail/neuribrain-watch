@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260720-3">
+  <link rel="stylesheet" href="styles.css?v=20260720-4">
 </head>
 <body>
   <div class="app-shell">
@@ -127,8 +127,13 @@
     <div class="signal-dialog-content" id="signal-dialog-content"></div>
   </dialog>
 
+  <dialog class="action-dialog" id="action-dialog">
+    <header><div><p class="eyebrow">GPT-5.6 · remédiation assistée</p><h2 id="action-dialog-title">Plan d'action</h2></div><button class="icon-button" id="action-dialog-close" type="button" aria-label="Fermer le plan d'action" title="Fermer"><i data-lucide="x"></i></button></header>
+    <div class="action-dialog-content" id="action-dialog-content"></div>
+  </dialog>
+
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-2"></script>
-  <script type="module" src="app.js?v=20260720-3"></script>
+  <script type="module" src="app.js?v=20260720-4"></script>
 </body>
 </html>

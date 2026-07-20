@@ -40,6 +40,12 @@ test('le jeu de demonstration contient six scénarios et leurs analyses IA', () 
     }
     const dashboard = queryDashboard(database.raw, { range: '24h', host: '', classifications: [] });
     assert.ok(Number(dashboard.summary.total) > 0);
+    const archive = queryDashboard(database.raw, { range: '30d', host: '', classifications: [] });
+    for (const key of ['errors', 'scanners', 'automations']) {
+      const active = archive.timeline.map((row) => Number(row[key] || 0)).filter(Boolean);
+      assert.ok(active.length >= 4, `${key} doit comporter plusieurs épisodes sur 30 jours`);
+      assert.ok(new Set(active).size >= 3, `${key} doit varier sur 30 jours`);
+    }
   } finally {
     database.close();
     fs.rmSync(directory, { recursive: true, force: true });
