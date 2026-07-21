@@ -40,11 +40,11 @@ MIT
 
 **Codex `/feedback` session ID**
 
-`TO BE COPIED FROM THE CODEX FEEDBACK DIALOG BEFORE SUBMISSION`
+`019f7658-80c3-7292-9ce1-8bcdc3872cec`
 
 **Public YouTube demo**
 
-`TO BE ADDED AFTER UPLOAD — PUBLIC OR UNLISTED IS NOT ENOUGH IF DEVPOST REQUIRES PUBLIC`
+https://youtu.be/gcufFDx5OBo
 
 ## Short description
 
