@@ -46,6 +46,10 @@ MIT
 
 https://youtu.be/gcufFDx5OBo
 
+**Devpost submission**
+
+https://devpost.com/software/neuribrain-watch
+
 ## Short description
 
 Neuribrain WATCH is a privacy-minded observability assistant for people who run a VPS but do not
