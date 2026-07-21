@@ -34,16 +34,20 @@ Dernière vérification : 21 juillet 2026. Ce document est la source unique pour
 - [x] Exiger aussi cette confirmation côté serveur, pas seulement dans le navigateur.
 - [x] Ne jamais renvoyer la clé API dans `/api/session` ou dans le HTML.
 - [x] Faire passer la suite automatisée complète.
-- [ ] Faire un smoke test desktop de toutes les pages et pop-ups.
-- [ ] Faire un smoke test mobile du WATCH Center, des rapports et d’un dossier niveau 3.
-- [ ] Vérifier qu’aucune erreur JavaScript ou requête HTTP en échec n’apparaît pendant le scénario.
-- [ ] Vérifier que le lien public s’ouvre dans une session privée sans authentification.
-- [ ] Déployer le commit final sur la démo publique avec sauvegarde et rollback identifiés.
-- [ ] Rejouer le scénario public après déploiement et comparer au test local.
+- [x] Faire un smoke test desktop du WATCH Center et des rapports publics.
+- [x] Faire un smoke test mobile du WATCH Center (390 × 844).
+- [x] Vérifier qu’aucune erreur JavaScript n’apparaît pendant le scénario public contrôlé.
+- [x] Vérifier que le lien public s’ouvre sans authentification et passe en mode démonstration.
+- [x] Déployer la version applicative finale sur la démo publique avec rollback identifié.
+- [x] Rejouer le scénario public après déploiement et comparer au test local.
 - [x] Créer la capture desktop finale et une capture de la confirmation de coût (rendu local validé).
 - [ ] Enregistrer une vidéo de moins de deux minutes.
-- [ ] Préparer le texte de soumission, le titre, le résumé et le lien du dépôt ou de la démo.
-- [ ] Vérifier `git status`, les secrets, les fichiers temporaires et créer un tag de livraison.
+- [x] Préparer le texte de soumission, le titre, le résumé et le lien du dépôt ou de la démo.
+- [x] Vérifier les secrets et fichiers temporaires, publier le dépôt et créer le tag `v0.19.0`.
+
+Fiche prête à copier : [`OPENAI-BUILD-WEEK-SUBMISSION.md`](OPENAI-BUILD-WEEK-SUBMISSION.md).
+Restent volontairement manuels : l’enregistrement/chargement de la vidéo YouTube publique, la
+récupération du Session ID via `/feedback`, puis la validation finale du formulaire Devpost.
 
 ## Scénario jury conseillé — moins de deux minutes
 

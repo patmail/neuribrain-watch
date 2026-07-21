@@ -6,6 +6,8 @@ les analyses OpenAI reçoivent uniquement un dossier borné et expurgé, avec `s
 
 [Essayer la démonstration publique](https://neuribrain.com/watch/) · Version `0.19.0`
 
+**OpenAI Build Week 2026 · Developer Tools** — [fiche jury et scénario vidéo](docs/OPENAI-BUILD-WEEK-SUBMISSION.md)
+
 ![WATCH Center](docs/assets/watch-center-openai-desktop-2026-07-21.png)
 
 ## Installation en une commande
@@ -46,6 +48,27 @@ public pour une exposition Internet durable.
 La question libre, la planification et l’exécution automatique des recommandations sont encore des
 prévisualisations dans la version Build Week. L’analyse ponctuelle nécessite une clé
 `OPENAI_API_KEY` conservée uniquement dans `/etc/neuribrain/watch.env` en mode `0600`.
+
+## GPT-5.6 et Codex
+
+GPT-5.6 intervient là où une simple agrégation de métriques ne suffit plus : WATCH construit un
+dossier d’incident borné, retire les paramètres d’URL et les en-têtes sensibles, puis demande au
+modèle de distinguer les faits, l’impact et les recommandations. Les consultations déjà mises en
+cache restent gratuites ; tout nouvel appel ponctuel demande une confirmation explicite.
+
+Codex a servi de poste de pilotage d’ingénierie pendant la Build Week : conception de la navigation
+en trois niveaux, séparation stricte entre données live et incidents archivés, audit des routes et
+de l’authentification, génération des tests, validation des installateurs Nginx/Apache en VM vierge,
+analyse de la consommation de ressources et préparation de la release publique. Les décisions de
+sécurité et les limites du prototype sont documentées, plutôt que masquées derrière la démo.
+
+Décisions clés prises avec Codex :
+
+- conserver les journaux et SQLite sur le VPS ;
+- n’envoyer à GPT-5.6 que des dossiers expurgés avec `store: false` ;
+- séparer l’état live des incidents historiques non acquittés ;
+- exiger une approbation humaine avant tout appel payant ou remédiation future ;
+- exclure entièrement les producteurs de données synthétiques de l’archive de production.
 
 ## Architecture et confidentialité
 
@@ -90,3 +113,8 @@ le rollback et la désinstallation.
 - [Empreinte de ressources](docs/RESOURCE-FOOTPRINT.md)
 - [Cahier des charges Build Week](docs/CAHIER-DES-CHARGES.md)
 - [Checklist de soumission OpenAI](docs/OPENAI-SUBMISSION-CHECKLIST.md)
+- [Fiche Devpost et scénario vidéo](docs/OPENAI-BUILD-WEEK-SUBMISSION.md)
+
+## Licence
+
+[MIT](LICENSE)
