@@ -6,9 +6,25 @@
   <meta name="color-scheme" content="light">
   <title>Neuribrain Watch</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css?v=20260719-1">
-  <link rel="stylesheet" href="styles.css?v=20260720-8">
+  <link rel="stylesheet" href="styles.css?v=20260721-1">
 </head>
-<body>
+<body class="auth-checking">
+  <section class="auth-gate" id="auth-gate" hidden aria-labelledby="auth-title">
+    <div class="auth-card">
+      <div class="auth-brand"><span class="brand-mark">N</span><span><strong>Neuribrain WATCH</strong><small>Acc&egrave;s administrateur</small></span></div>
+      <span class="auth-shield"><i data-lucide="shield-check"></i></span>
+      <p class="eyebrow">Appairage s&eacute;curis&eacute;</p>
+      <h1 id="auth-title">Connecter cet appareil</h1>
+      <p id="auth-description">Saisissez le code temporaire affich&eacute; dans la console du VPS &agrave; la fin de l&rsquo;installation.</p>
+      <form id="auth-form" autocomplete="off">
+        <label><span>Code d&rsquo;appairage</span><input id="auth-code" name="pairing-code" type="text" inputmode="text" minlength="8" maxlength="20" placeholder="J7KM-42PX" autocapitalize="characters" spellcheck="false" required></label>
+        <label class="auth-remember"><input id="auth-remember" type="checkbox" checked><span><strong>Faire confiance &agrave; cet appareil</strong><small>Conserver la session pendant 30 jours. D&eacute;sactivable depuis la console du VPS.</small></span></label>
+        <button class="auth-submit" type="submit"><i data-lucide="link-2"></i><span>Connecter cet appareil</span></button>
+        <p class="auth-feedback" id="auth-feedback" role="status" aria-live="polite"></p>
+      </form>
+      <div class="auth-console-help"><i data-lucide="terminal"></i><span><strong>Code absent ou expir&eacute; ?</strong><small>Dans la console du VPS, lancez <code>sudo neuribrain-watch-access pair</code>.</small></span></div>
+    </div>
+  </section>
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="#overview" aria-label="Neuribrain Watch, accueil">
@@ -37,8 +53,9 @@
           <h1 id="view-title">WATCH Center</h1>
         </div>
         <div class="top-actions">
+          <span class="server-health-chip" id="server-health-chip" title="État du serveur WATCH et de la collecte"><span></span><strong>Connexion…</strong></span>
           <span class="demo-chip" id="demo-chip" hidden><span></span>Démo · lecture seule</span>
-          <button class="identity" type="button" title="Session Cloudflare Access">
+          <button class="identity" type="button" title="Session WATCH authentifiée">
             <span class="avatar">P</span><span><strong id="identity-name">Pat</strong><small id="identity-mode">Acces prive</small></span>
           </button>
         </div>
@@ -132,8 +149,24 @@
     <div class="action-dialog-content" id="action-dialog-content"></div>
   </dialog>
 
+  <dialog class="analysis-consent-dialog" id="analysis-consent-dialog">
+    <header><div><p class="eyebrow">Analyse ponctuelle · API OpenAI</p><h2>Confirmer l’analyse payante</h2></div><button class="icon-button" id="analysis-consent-close" type="button" aria-label="Annuler l’analyse" title="Fermer"><i data-lucide="x"></i></button></header>
+    <div class="analysis-consent-content">
+      <div class="analysis-cost-warning"><i data-lucide="badge-euro"></i><div><strong>Cette action peut engendrer des frais d’API</strong><span>Consulter une analyse déjà mémorisée est gratuit. Une nouvelle analyse ou une actualisation utilise la clé API configurée sur ce serveur.</span></div></div>
+      <section><span>Cible</span><strong id="analysis-consent-scope">Requête sélectionnée</strong></section>
+      <dl>
+        <div><dt>Prestataire</dt><dd>API OpenAI</dd></div>
+        <div><dt>Modèle</dt><dd id="analysis-consent-model">Modèle configuré</dd></div>
+        <div><dt>Clé API</dt><dd id="analysis-consent-key">Stockée côté serveur</dd></div>
+        <div><dt>Facturation</dt><dd>À l’usage, selon les jetons réellement consommés</dd></div>
+      </dl>
+      <p class="analysis-consent-disclosure"><i data-lucide="shield-check"></i><span>WATCH envoie uniquement le contexte nécessaire et expurgé. La clé API ne quitte jamais le VPS et n’est jamais affichée dans le navigateur.</span></p>
+      <footer><button class="command-button" id="analysis-consent-cancel" type="button">Annuler</button><button class="command-button primary" id="analysis-consent-confirm" type="button"><i data-lucide="sparkles"></i>Confirmer et analyser</button></footer>
+    </div>
+  </dialog>
+
   <script src="vendor/lucide.js"></script>
   <script src="vendor/map.js?v=20260719-2"></script>
-  <script type="module" src="app.js?v=20260720-8"></script>
+  <script type="module" src="app.js?v=20260721-1"></script>
 </body>
 </html>

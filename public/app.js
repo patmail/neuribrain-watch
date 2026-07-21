@@ -11,7 +11,7 @@ function readAcknowledgedSignals() {
   try { return new Set(JSON.parse(localStorage.getItem(signalAcknowledgementKey) || '[]').filter((value) => typeof value === 'string')); }
   catch { return new Set(); }
 }
-const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, liveDashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', activeSignalItem: '', signalSourceEvents: [], signalSourceLoading: false, focus: '' };
+const state = { view: location.hash.slice(1) || 'overview', range: '24h', host: '', classifications: [...allClassifications], search: '', eventSort: 'occurred_at', eventOrder: 'desc', dashboard: null, liveDashboard: null, session: null, scenarios: null, map: null, mapGeojson: null, analysisTarget: null, pendingAnalysisConsent: null, acknowledgedReports: readAcknowledgedReports(), acknowledgedSignals: readAcknowledgedSignals(), activeSignal: '', activeSignalItem: '', signalSourceEvents: [], signalSourceLoading: false, focus: '' };
 const titles = {
   overview: ['WATCH Center', 'Veille intelligente'],
   traffic: ['Trafic', 'Charge et évolution des requêtes'],
@@ -103,9 +103,38 @@ async function api(path, options = {}) {
   if (!response.ok) {
     let detail = '';
     try { detail = String((await response.json())?.error || '').slice(0, 160); } catch {}
-    throw new Error(detail || (response.status === 401 ? 'Session refusee' : response.status === 403 ? 'Modification refusee' : 'Donnees indisponibles'));
+    const error = new Error(detail || (response.status === 401 ? 'Session refusee' : response.status === 403 ? 'Modification refusee' : 'Donnees indisponibles'));
+    error.status = response.status;
+    throw error;
   }
   return response.json();
+}
+function hideAuthGate() {
+  document.querySelector('#auth-gate').hidden = true;
+  document.body.classList.remove('auth-checking', 'auth-required');
+}
+async function showAuthGate() {
+  document.body.classList.remove('auth-checking');
+  document.body.classList.add('auth-required');
+  const gate = document.querySelector('#auth-gate');
+  gate.hidden = false;
+  let status = null;
+  try {
+    const response = await fetch(`${appBase}/api/auth/status`, { headers: { accept: 'application/json' }, cache: 'no-store' });
+    if (response.ok) status = await response.json();
+  } catch { /* Le formulaire explique comment retenter depuis le VPS. */ }
+  const feedback = document.querySelector('#auth-feedback');
+  const description = document.querySelector('#auth-description');
+  if (status?.pairing?.available) {
+    const remaining = Math.max(1, Math.ceil((Number(status.pairing.expiresAt) - Date.now()) / 60_000));
+    description.textContent = `Le code console est disponible pendant encore environ ${remaining} minute${remaining > 1 ? 's' : ''}. Il ne pourra servir qu\u2019une seule fois.`;
+    feedback.textContent = `${status.pairing.attemptsRemaining} tentative${status.pairing.attemptsRemaining > 1 ? 's' : ''} restante${status.pairing.attemptsRemaining > 1 ? 's' : ''}.`;
+  } else {
+    description.textContent = 'Aucun code valide n\u2019est actuellement disponible. G\u00e9n\u00e9rez un nouvel appairage depuis la console du VPS.';
+    feedback.textContent = 'Le dashboard reste verrouill\u00e9.';
+  }
+  document.querySelector('#auth-code').focus();
+  activateIcons();
 }
 function activateIcons() {
   try {
@@ -378,7 +407,7 @@ async function analyzeEvent(eventId, refresh = false) {
   activateIcons();
   try {
     let result = await api(`/api/events/${encodeURIComponent(eventId)}/analysis`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh })
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh, cost_confirmation: true })
     });
     result = await waitForAnalysis(`/api/events/${encodeURIComponent(eventId)}/analysis`, result);
     if (state.analysisTarget !== targetKey) return;
@@ -410,7 +439,11 @@ async function loadCachedAnalysis(eventId) {
       body.innerHTML = renderAnalysisReport(result, { kind: 'event', id: eventId });
       activateIcons();
     } else if (result.state === 'pending') {
-      analyzeEvent(eventId);
+      const completed = await waitForAnalysis(`/api/events/${encodeURIComponent(eventId)}/analysis`, result);
+      if (state.analysisTarget === targetKey) {
+        body.innerHTML = renderAnalysisReport(completed, { kind: 'event', id: eventId });
+        activateIcons();
+      }
     } else {
       body.innerHTML = '<div class="analysis-empty">Choisis une requête dans la chronologie.</div>';
     }
@@ -431,7 +464,7 @@ async function analyzeIp(ip, range, refresh = false, start = true) {
   activateIcons();
   try {
     let result = start ? await api(endpoint, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh })
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh, cost_confirmation: true })
     }) : await api(endpoint);
     if (!start && result.state === 'idle') {
       body.innerHTML = '<div class="analysis-empty"><strong>Analyse toute l’IP</strong><span>Toutes les requêtes de la période contribueront au diagnostic.</span></div>';
@@ -453,6 +486,34 @@ async function analyzeIp(ip, range, refresh = false, start = true) {
   } finally {
     buttons.forEach((button) => { button.disabled = false; });
   }
+}
+
+function closeAnalysisConsent() {
+  state.pendingAnalysisConsent = null;
+  const dialog = document.querySelector('#analysis-consent-dialog');
+  if (dialog?.open) dialog.close();
+}
+
+function requestAnalysisConsent(target) {
+  if (!state.session?.analyst?.configured || state.session?.demo) return;
+  state.pendingAnalysisConsent = target;
+  const scope = target.kind === 'ip'
+    ? `Adresse IP ${target.ip} · ${rangeLabel(target.range)}`
+    : `Requête #${target.id}${target.refresh ? ' · actualisation' : ''}`;
+  document.querySelector('#analysis-consent-scope').textContent = scope;
+  document.querySelector('#analysis-consent-model').textContent = state.session.analyst.model || 'Modèle configuré';
+  document.querySelector('#analysis-consent-key').textContent = state.session.analyst.configured ? 'Configurée et protégée sur le VPS' : 'Non configurée';
+  const dialog = document.querySelector('#analysis-consent-dialog');
+  if (!dialog.open) dialog.showModal();
+  activateIcons();
+}
+
+function confirmAnalysisConsent() {
+  const target = state.pendingAnalysisConsent;
+  closeAnalysisConsent();
+  if (!target) return;
+  if (target.kind === 'ip') analyzeIp(target.ip, target.range, target.refresh, true);
+  else analyzeEvent(target.id, target.refresh);
 }
 
 function panel(title, subtitle, content, side = '') { return `<section class="panel"><header class="panel-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${side}</header>${content.startsWith('<div class="table') || content.startsWith('<div class="mobile') ? content : `<div class="panel-body">${content}</div>`}</section>`; }
@@ -1158,6 +1219,7 @@ async function load() {
   view.innerHTML = '<div class="loading">Chargement des donnees...</div>';
   try {
     if (!state.session) state.session = await api('/api/session');
+    hideAuthGate();
     document.querySelector('#identity-name').textContent = state.session.identity.name || 'Pat';
     document.querySelector('#identity-mode').textContent = state.session.demo ? 'Demo publique' : 'Acces prive';
     updateSync(state.session.collector, state.session.demo);
@@ -1202,23 +1264,36 @@ async function load() {
     }
   } catch (error) {
     console.error('view-load-failed', error);
+    if (error.status === 401) { await showAuthGate(); return; }
     view.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
   }
 }
 
 function updateSync(collector, demo = false) {
   const banner = document.querySelector('#sync-banner');
+  const healthChip = document.querySelector('#server-health-chip');
   banner.hidden = true;
   if (demo) {
+    if (healthChip) healthChip.hidden = true;
     document.querySelector('#demo-chip').hidden = false;
     document.querySelector('#side-status').textContent = 'Mode démonstration';
     document.querySelector('#side-updated').textContent = 'Scénario synthétique';
     return;
   }
+  if (healthChip) healthChip.hidden = false;
   document.querySelector('#demo-chip').hidden = true;
   const healthy = collector.status === 'synced';
+  const delayed = collector.lastCollectedAt && Date.now() - Number(collector.lastCollectedAt) > 30_000;
+  const operational = healthy && !delayed;
   document.querySelector('#side-status').textContent = healthy ? 'Collecte active' : 'Collecte a verifier';
   document.querySelector('#side-updated').textContent = collector.lastCollectedAt ? `Mis a jour ${fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit' })}` : 'En attente';
+  if (healthChip) {
+    healthChip.classList.toggle('off', !operational);
+    healthChip.querySelector('strong').textContent = operational ? 'Serveur & collecte actifs' : 'Collecte à vérifier';
+    healthChip.title = operational
+      ? `WATCH fonctionne. Dernière collecte : ${fmtDate(collector.lastCollectedAt, { short: true, hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+      : `Le serveur répond, mais la collecte n'est pas synchronisée (${collector.status || 'inconnue'}).`;
+  }
 }
 
 async function openIp(ip) {
@@ -1469,6 +1544,9 @@ document.querySelector('#report-close').addEventListener('click', () => document
 document.querySelector('#country-close').addEventListener('click', () => document.querySelector('#country-dialog').close());
 document.querySelector('#signal-dialog-close').addEventListener('click', () => { document.querySelector('#signal-dialog').close(); state.activeSignalItem = ''; });
 document.querySelector('#action-dialog-close').addEventListener('click', () => document.querySelector('#action-dialog').close());
+document.querySelector('#analysis-consent-close').addEventListener('click', closeAnalysisConsent);
+document.querySelector('#analysis-consent-cancel').addEventListener('click', closeAnalysisConsent);
+document.querySelector('#analysis-consent-confirm').addEventListener('click', confirmAnalysisConsent);
 document.querySelector('#period-close').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-cancel').addEventListener('click', () => document.querySelector('#period-dialog').close());
 document.querySelector('#period-value').addEventListener('input', refreshPeriodEditor);
@@ -1621,9 +1699,20 @@ document.addEventListener('click', (event) => {
     return;
   }
   const analysisButton = event.target.closest('[data-analysis-event]');
-  if (analysisButton) { analyzeEvent(analysisButton.dataset.analysisEvent, analysisButton.dataset.analysisRefresh === 'true'); return; }
+  if (analysisButton) {
+    const refresh = analysisButton.dataset.analysisRefresh === 'true';
+    if (analysisButton.classList.contains('cached') && !refresh) loadCachedAnalysis(analysisButton.dataset.analysisEvent);
+    else requestAnalysisConsent({ kind: 'event', id: analysisButton.dataset.analysisEvent, refresh });
+    return;
+  }
   const ipAnalysisButton = event.target.closest('[data-analysis-ip]');
-  if (ipAnalysisButton) { analyzeIp(ipAnalysisButton.dataset.analysisIp, ipAnalysisButton.dataset.analysisRange || state.range, ipAnalysisButton.dataset.analysisRefresh === 'true'); return; }
+  if (ipAnalysisButton) {
+    const refresh = ipAnalysisButton.dataset.analysisRefresh === 'true';
+    const target = { kind: 'ip', ip: ipAnalysisButton.dataset.analysisIp, range: ipAnalysisButton.dataset.analysisRange || state.range, refresh };
+    if (ipAnalysisButton.classList.contains('cached') && !refresh) analyzeIp(target.ip, target.range, false, false);
+    else requestAnalysisConsent(target);
+    return;
+  }
   const ipButton = event.target.closest('[data-ip]');
   if (ipButton) openIp(ipButton.dataset.ip);
 });
@@ -1667,5 +1756,30 @@ document.addEventListener('pointerout', (event) => { const shell = event.target.
 document.addEventListener('focusin', (event) => { if (event.target.matches?.('.chart-target')) showChartTooltip(event.target); });
 document.addEventListener('focusout', (event) => { const tooltip = event.target.closest?.('.chart-shell')?.querySelector('.chart-tooltip'); if (tooltip) tooltip.hidden = true; });
 window.addEventListener('hashchange', () => { const next = location.hash.slice(1); if (next && next !== state.view) setView(next); });
+document.querySelector('#auth-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const feedback = document.querySelector('#auth-feedback');
+  const code = document.querySelector('#auth-code').value.trim();
+  button.disabled = true;
+  feedback.textContent = 'V\u00e9rification du code\u2026';
+  try {
+    const response = await fetch(`${appBase}/api/auth/pair`, {
+      method: 'POST', cache: 'no-store', credentials: 'same-origin',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ code, remember_device: document.querySelector('#auth-remember').checked })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Appairage refus\u00e9.');
+    feedback.textContent = 'Appareil connect\u00e9. Ouverture de WATCH\u2026';
+    state.session = null;
+    hideAuthGate();
+    await load();
+  } catch (error) {
+    await showAuthGate();
+    feedback.textContent = error.message;
+    document.querySelector('#auth-code').select();
+  } finally { button.disabled = false; }
+});
 const liveRefreshTimer = setInterval(refreshLiveData, 4000);
 activateIcons(); setView(state.view);

@@ -10,5 +10,10 @@ node_modules/
 *.log
 *.mmdb
 coverage/
+.lab-cache/
+.vagrant/
+.vagrant-home/
+deploy/lab/_artifacts/
+deploy/lab/NUL
 .DS_Store
 Thumbs.db

@@ -216,6 +216,9 @@ test('le bandeau de synchronisation reste masque pour agrandir la carte', () => 
   assert.match(app, /banner\.hidden = true/);
   assert.doesNotMatch(app, /banner\.hidden = false/);
   assert.match(app, /side-status/);
+  assert.match(html, /id="server-health-chip"/);
+  assert.match(app, /Serveur & collecte actifs/);
+  assert.match(app, /Date\.now\(\) - Number\(collector\.lastCollectedAt\) > 30_000/);
 });
 
 test('la carte live est bornee et anime les nouvelles requetes', () => {
@@ -243,4 +246,15 @@ test('l accueil desktop tient dans le viewport et ses indicateurs sont navigable
   assert.match(app, /data-metric-view/);
   assert.match(app, /data-metric-classification/);
   assert.match(app, /document\.body\.classList\.toggle\('overview-view'/);
+});
+
+test('une nouvelle analyse payante exige une confirmation explicite', () => {
+  assert.match(html, /id="analysis-consent-dialog"/);
+  assert.match(html, /Cette action peut engendrer des frais d’API/);
+  assert.match(app, /function requestAnalysisConsent/);
+  assert.match(app, /cost_confirmation: true/);
+  assert.match(app, /classList\.contains\('cached'\).*loadCachedAnalysis/);
+  assert.match(server, /Confirmation des frais API requise/);
+  assert.match(server, /body\.cost_confirmation !== true/);
+  assert.doesNotMatch(html, /sk-[A-Za-z0-9]/);
 });

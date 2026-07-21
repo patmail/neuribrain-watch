@@ -1,84 +1,92 @@
-# Neuribrain Watch
+# Neuribrain WATCH
 
-Neuribrain Watch est un observatoire privé et passif du trafic web. Il transforme des journaux
-HTTP minimisés en indicateurs lisibles, fiches d'enquête et analyses assistées par GPT-5.6, sans
-donner au modèle un accès direct aux journaux, à SQLite ou au serveur.
+WATCH transforme les journaux HTTP d’un VPS en incidents compréhensibles : trafic, erreurs,
+latence, menaces, automatisations et nouvelles origines. Les journaux restent sur le serveur ;
+les analyses OpenAI reçoivent uniquement un dossier borné et expurgé, avec `store: false`.
 
-## État du projet
+[Essayer la démonstration publique](https://neuribrain.com/watch/) · Version `0.19.0`
 
-- Source restaurée le 19 juillet 2026 depuis la dernière sauvegarde VPS locale vérifiée.
-- Données de production, journaux, bases SQLite, secrets et configuration d'identité exclus.
-- Version de référence : `0.16.0`.
-- Build reproductible et 59 tests automatisés réussis.
-- Projet privé en cours de préparation pour l'OpenAI Build Week 2026.
+![WATCH Center](docs/assets/watch-center-openai-desktop-2026-07-21.png)
 
-Le produit déployé reste protégé par Cloudflare Access et par une validation JWT applicative.
-Le mode de démonstration local n'utilise que des événements synthétiques. Son jeu de données
-contient environ 355 000 requêtes sur un an, un trafic saisonnier avec plusieurs vagues et incidents historiques, et six scénarios guidés avec analyses IA préchargées :
-campagne légitime, scan nocturne, panne applicative, scraping distribué, crawl de moteurs et
-tâche programmée.
+## Installation en une commande
 
-## Fonctionnalités existantes
+Sur un VPS Ubuntu 22.04/24.04 ou Debian 12+ disposant de `systemd` :
 
-- ingestion passive d'un journal JSON minimisé ;
-- suppression des query strings avant stockage ;
-- classification prudente des humains possibles, robots, scanners et automatisations ;
-- enrichissement géographique local ;
-- vues cohérentes par axe : trafic et fiabilité, origines, automatisation, menaces et état système ;
-- périodes rapides ou personnalisées et filtres intégrés à la carte, classement des pays avec
-  drapeaux SVG locaux et démo géographiquement dispersée ;
-- accueil volontairement épuré : assistant GPT, six signaux actionnables et carte mondiale ;
-- débit et comparaison temporelle, taux d’erreur, latence p95, menaces par origine distincte,
-  part automatisée et nouvelles origines dans l’historique disponible ;
-- veille GPT-5.6 proactive, synthèse cohérente avec les six indicateurs, historique en liste et acquittement des rapports prioritaires de démonstration ;
-- prévisualisation sécurisée d'un circuit de remédiation GPT-5.6/Codex avec approbation, vérification et rollback, sans mutation réelle depuis la démo publique ;
-- tags et suppression ciblée d'une IP ;
-- analyses GPT-5.6 d'une IP ou d'un événement avec dossier borné ;
-- Structured Outputs, cache local, file asynchrone et `store: false` ;
-- authentification Cloudflare Access en production ;
-- interface responsive sans dépendance cartographique distante.
-
-## Prérequis
-
-- Node.js 24 ou supérieur ;
-- npm ;
-- une base DB-IP City Lite MMDB pour la géolocalisation locale, facultative en démo ;
-- une clé API OpenAI uniquement si les analyses GPT doivent être exécutées.
-
-## Démarrage local
-
-```powershell
-npm ci
-npm run dev
+```bash
+curl -fsSL https://raw.githubusercontent.com/patmail/neuribrain-watch/main/install.sh | sudo bash
 ```
 
-Le script de développement désactive l'authentification et injecte des données synthétiques. Ce
-mode est interdit lorsque `NODE_ENV=production`.
+L’installeur vérifie le VPS, installe les dépendances, utilise Nginx ou Apache s’il est présent
+(sinon installe Nginx), crée le service isolé, SQLite et le collecteur, puis affiche :
 
-## Vérifications
+- l’URL HTTPS du dashboard ;
+- l’empreinte du certificat initial ;
+- un code d’appairage temporaire à saisir dans le navigateur.
 
-```powershell
+Pour connaître l’état ou connecter un autre appareil :
+
+```bash
+sudo neuribrain-watch-access status
+sudo neuribrain-watch-access connect
+```
+
+Le backend Node reste exclusivement sur `127.0.0.1:3205`. Nginx ou Apache publie le dashboard
+sur le port HTTPS `8443`. Le certificat auto-signé initial doit être remplacé par un certificat
+public pour une exposition Internet durable.
+
+## Ce que WATCH montre
+
+- un WATCH Center live séparant valeurs courantes et incidents archivés non acquittés ;
+- six vues métier avec navigation du signal vers la cause puis les preuves ;
+- une carte mondiale locale, sans service de géolocalisation tiers ;
+- des rapports GPT avec faits, impact, recommandation et acquittement ;
+- des analyses ponctuelles d’IP ou de requête, confirmées avant tout appel API payant ;
+- une prévisualisation contrôlée de remédiation avec approbation et rollback.
+
+La question libre, la planification et l’exécution automatique des recommandations sont encore des
+prévisualisations dans la version Build Week. L’analyse ponctuelle nécessite une clé
+`OPENAI_API_KEY` conservée uniquement dans `/etc/neuribrain/watch.env` en mode `0600`.
+
+## Architecture et confidentialité
+
+- ingestion passive d’un journal JSON dédié Nginx ou Apache ;
+- suppression des query strings avant stockage ;
+- aucune collecte de cookies, autorisations ou corps de requête ;
+- SQLite locale avec rétention configurable ;
+- service systemd sans privilèges et système de fichiers protégé ;
+- code d’appairage à usage unique, hashé avec `scrypt` ;
+- jetons de session aléatoires dont seul le hash SHA-256 est stocké ;
+- cookies `Secure`, `HttpOnly`, `SameSite=Strict` et protection CSRF ;
+- aucun scan actif, aucune riposte contre les visiteurs.
+
+La démonstration publique utilise des données synthétiques. L’archive de production publiée dans
+la release exclut les seeds, producteurs et scénarios de simulation.
+
+## Compatibilité validée
+
+- Ubuntu Server 24.04.3 ;
+- Nginx 1.24 ;
+- Apache 2.4.58 ;
+- architectures x86-64 et ARM64 acceptées par le précontrôle ;
+- 76 tests automatisés, build reproductible et audit npm sans vulnérabilité connue.
+
+## Développement local
+
+```bash
+npm ci
 npm test
 npm run build
 npm audit --omit=dev
 ```
 
-## Configuration
-
-Voir `.env.example`. Les secrets ne sont jamais placés dans Git. En production, la clé OpenAI et
-les paramètres Cloudflare Access sont fournis par un fichier d'environnement root hors du dépôt.
+Le mode de démonstration local est explicitement séparé du runtime de production. Voir
+[`deploy/install/README.md`](deploy/install/README.md) pour l’installation, la mise à niveau,
+le rollback et la désinstallation.
 
 ## Documentation
 
-- [État initial restauré](docs/BASELINE.md)
+- [Audit de sécurité](docs/SECURITY-AUDIT-2026-07-21.md)
+- [Validation Nginx et Apache](docs/INSTALLER-VALIDATION-2026-07-21.md)
+- [Empreinte de ressources](docs/RESOURCE-FOOTPRINT.md)
 - [Cahier des charges Build Week](docs/CAHIER-DES-CHARGES.md)
-
-## Sécurité et confidentialité
-
-Watch est un outil défensif et passif. Il ne scanne pas les visiteurs, ne tente aucune riposte et
-ne présente jamais une géolocalisation réseau comme une position physique exacte. Les chemins,
-User-Agents et autres valeurs issues du trafic sont des données non fiables, jamais des
-instructions pour le modèle.
-
-La démonstration publique ne doit contenir que des domaines, identités, événements et adresses IP
-de documentation ou entièrement synthétiques.
+- [Checklist de soumission OpenAI](docs/OPENAI-SUBMISSION-CHECKLIST.md)

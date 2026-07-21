@@ -13,9 +13,11 @@ import { parseClient } from './src/client.mjs';
 import { createGeoLocator } from './src/geo.mjs';
 import { createAnalyst } from './src/analyst.mjs';
 import { createAnalysisJobs } from './src/analysis-jobs.mjs';
+import { clearSessionCookie, createLocalAuth } from './src/local-auth.mjs';
 
 assertProductionConfig();
 const database = openDatabase(config.databasePath);
+const localAuth = config.authMode === 'local' ? createLocalAuth(database, { secureCookie: config.sessionCookieSecure }) : null;
 const geoLocator = await createGeoLocator(config.geoDatabasePath);
 const locateIp = (ip) => database.getIpLocation(ip) || geoLocator.lookup(ip);
 const collector = createCollector({
@@ -26,7 +28,7 @@ const collector = createCollector({
   ignoredIps: ['192.0.2.55', '127.0.0.1', '::1'],
   ignoredUserAgents: ['Neuribrain-Infra-Audit/1.0']
 });
-const authenticate = createAuthenticator(config);
+const authenticate = createAuthenticator(config, localAuth);
 const analyst = createAnalyst({ apiKey: config.openAiApiKey, model: config.openAiModel });
 const csrfToken = crypto.randomBytes(32).toString('base64url');
 const analysisJobs = createAnalysisJobs({
@@ -61,8 +63,8 @@ const securityHeaders = {
   'x-frame-options': 'DENY'
 };
 
-function json(response, status, body) {
-  response.writeHead(status, { ...securityHeaders, 'content-type': 'application/json; charset=utf-8' });
+function json(response, status, body, headers = {}) {
+  response.writeHead(status, { ...securityHeaders, 'content-type': 'application/json; charset=utf-8', ...headers });
   response.end(JSON.stringify(body, (_, value) => typeof value === 'bigint' ? Number(value) : value));
 }
 
@@ -95,12 +97,17 @@ function filters(url) {
   };
 }
 
-function csrfValid(request) {
+function csrfValid(request, identity) {
   const supplied = request.headers['x-csrf-token'];
   if (typeof supplied !== 'string') return false;
-  const expected = Buffer.from(csrfToken);
+  const expected = Buffer.from(identity?.csrfToken || csrfToken);
   const actual = Buffer.from(supplied);
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function mutationOriginValid(request) {
+  const fetchSite = String(request.headers['sec-fetch-site'] || '').toLowerCase();
+  return !fetchSite || ['same-origin', 'same-site', 'none'].includes(fetchSite);
 }
 
 async function readJson(request, maxBytes = 2048) {
@@ -178,11 +185,42 @@ async function serveStatic(response, pathname) {
 
 const server = http.createServer(async (request, response) => {
   try {
-    const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+    const url = new URL(request.url, 'http://localhost');
     if (!['GET', 'HEAD', 'POST', 'PUT', 'DELETE'].includes(request.method)) return json(response, 405, { error: 'Methode refusee' });
     if (url.pathname === '/health') return request.method === 'GET' || request.method === 'HEAD'
       ? json(response, 200, { status: 'ok', collector: collector.state.status })
       : json(response, 405, { error: 'Methode refusee' });
+
+    if (url.pathname === '/api/auth/status') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { error: 'Methode refusee' });
+      if (!localAuth) return json(response, 200, { mode: config.authMode, authenticated: false, pairing: null });
+      let authenticated = false;
+      try { localAuth.authenticate(request); authenticated = true; } catch { /* Etat public minimal. */ }
+      return json(response, 200, { mode: 'local', authenticated, pairing: localAuth.pairingStatus() });
+    }
+    if (url.pathname === '/api/auth/pair') {
+      if (!localAuth) return json(response, 404, { error: 'Introuvable' });
+      if (request.method !== 'POST') return json(response, 405, { error: 'Methode refusee' });
+      if (!mutationOriginValid(request)) return json(response, 403, { error: 'Origine refusee' });
+      const body = await readJson(request, 256);
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((key) => !['code', 'remember_device'].includes(key)) ||
+        typeof body.code !== 'string' || body.code.length < 8 || body.code.length > 20 ||
+        (body.remember_device !== undefined && typeof body.remember_device !== 'boolean')) {
+        return json(response, 400, { error: 'Donnees invalides' });
+      }
+      try {
+        const session = localAuth.pair(body.code, body.remember_device === true, request.headers['user-agent']);
+        return json(response, 201, { authenticated: true, expiresAt: session.expiresAt }, { 'set-cookie': session.setCookie });
+      } catch (error) {
+        const unavailable = error?.code === 'PAIRING_UNAVAILABLE';
+        return json(response, unavailable ? 410 : 401, {
+          error: unavailable ? 'Code expire ou deja utilise. Generez-en un nouveau depuis la console du VPS.' : 'Code refuse.'
+        });
+      }
+    }
+
+    if (!url.pathname.startsWith('/api/')) return serveStatic(response, url.pathname);
 
     let identity;
     try { identity = await authenticate(request); }
@@ -190,6 +228,16 @@ const server = http.createServer(async (request, response) => {
 
     if (config.demoMode && !['GET', 'HEAD'].includes(request.method)) {
       return json(response, 405, { error: 'La demonstration publique est en lecture seule' });
+    }
+    if (!['GET', 'HEAD'].includes(request.method) && !mutationOriginValid(request)) {
+      return json(response, 403, { error: 'Origine refusee' });
+    }
+
+    if (url.pathname === '/api/auth/logout') {
+      if (request.method !== 'POST') return json(response, 405, { error: 'Methode refusee' });
+      if (!localAuth || !csrfValid(request, identity)) return json(response, 403, { error: 'Requete refusee' });
+      localAuth.revokeRequestSession(request);
+      return json(response, 200, { authenticated: false }, { 'set-cookie': clearSessionCookie(config.sessionCookieSecure) });
     }
 
     const analyzedIp = ipAnalysisRoute(url.pathname);
@@ -205,12 +253,15 @@ const server = http.createServer(async (request, response) => {
           ? json(response, 200, current)
           : json(response, 404, { error: 'IP introuvable sur cette periode' });
       }
-      if (!csrfValid(request)) return json(response, 403, { error: 'Requete refusee' });
+      if (!csrfValid(request, identity)) return json(response, 403, { error: 'Requete refusee' });
       const body = await readJson(request, 256);
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).some((key) => key !== 'refresh') || (body.refresh !== undefined && typeof body.refresh !== 'boolean')) {
+        Object.keys(body).some((key) => !['refresh', 'cost_confirmation'].includes(key)) ||
+        (body.refresh !== undefined && typeof body.refresh !== 'boolean') ||
+        (body.cost_confirmation !== undefined && typeof body.cost_confirmation !== 'boolean')) {
         return json(response, 400, { error: 'Donnees invalides' });
       }
+      if (body.cost_confirmation !== true) return json(response, 428, { error: 'Confirmation des frais API requise' });
       try {
         const current = analysisJobs.start(target, { refresh: body.refresh });
         return current.state === 'complete'
@@ -236,12 +287,15 @@ const server = http.createServer(async (request, response) => {
         : json(response, 404, { error: 'Evenement introuvable' });
     }
     if (analysisId && request.method === 'POST') {
-      if (!csrfValid(request)) return json(response, 403, { error: 'Requete refusee' });
+      if (!csrfValid(request, identity)) return json(response, 403, { error: 'Requete refusee' });
       const body = await readJson(request, 256);
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).some((key) => key !== 'refresh') || (body.refresh !== undefined && typeof body.refresh !== 'boolean')) {
+        Object.keys(body).some((key) => !['refresh', 'cost_confirmation'].includes(key)) ||
+        (body.refresh !== undefined && typeof body.refresh !== 'boolean') ||
+        (body.cost_confirmation !== undefined && typeof body.cost_confirmation !== 'boolean')) {
         return json(response, 400, { error: 'Donnees invalides' });
       }
+      if (body.cost_confirmation !== true) return json(response, 428, { error: 'Confirmation des frais API requise' });
       try {
         const current = analysisJobs.start({ kind: 'event', id: analysisId }, { refresh: body.refresh });
         return current.state === 'complete'
@@ -257,7 +311,7 @@ const server = http.createServer(async (request, response) => {
 
     const taggedIp = tagRoute(url.pathname);
     if (taggedIp && (request.method === 'PUT' || request.method === 'DELETE')) {
-      if (!csrfValid(request)) return json(response, 403, { error: 'Requete refusee' });
+      if (!csrfValid(request, identity)) return json(response, 403, { error: 'Requete refusee' });
       if (!database.hasIp(taggedIp)) return json(response, 404, { error: 'IP introuvable' });
       if (request.method === 'DELETE') {
         database.deleteIpTag(taggedIp);
@@ -274,7 +328,7 @@ const server = http.createServer(async (request, response) => {
     }
     const routedIp = ipRoute(url.pathname);
     if (routedIp && request.method === 'DELETE') {
-      if (!csrfValid(request)) return json(response, 403, { error: 'Requete refusee' });
+      if (!csrfValid(request, identity)) return json(response, 403, { error: 'Requete refusee' });
       if (!database.hasIp(routedIp)) return json(response, 404, { error: 'IP introuvable' });
       const deleted = database.deleteIp(routedIp);
       return json(response, 200, { ip: routedIp, deleted });
@@ -282,7 +336,8 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { error: 'Methode refusee' });
 
     if (url.pathname === '/api/session') return json(response, 200, {
-      identity, csrfToken, collector: collector.state, retentionDays: config.rawRetentionDays,
+      identity: { email: identity.email, name: identity.name, mode: identity.mode },
+      csrfToken: identity.csrfToken || csrfToken, collector: collector.state, retentionDays: config.rawRetentionDays,
       geolocation: Boolean(database.raw.prepare('SELECT 1 found FROM ip_locations LIMIT 1').get()) || geoLocator.available,
       demo: config.demoMode,
       analyst: { configured: analyst.configured, model: analyst.model }
@@ -335,7 +390,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (url.pathname === '/api/system') return config.demoMode
       ? json(response, 404, { error: 'Metriques systeme indisponibles dans la demonstration' })
-      : json(response, 200, await getSystemStatus(config.databasePath));
+      : json(response, 200, await getSystemStatus(config.databasePath, config.webServer));
     if (url.pathname.startsWith('/api/')) return json(response, 404, { error: 'Introuvable' });
     return serveStatic(response, url.pathname);
   } catch (error) {
@@ -344,6 +399,11 @@ const server = http.createServer(async (request, response) => {
     return json(response, 500, { error: 'Erreur interne' });
   }
 });
+
+server.headersTimeout = 10_000;
+server.requestTimeout = 15_000;
+server.keepAliveTimeout = 5_000;
+server.maxRequestsPerSocket = 1_000;
 
 const pruneTimer = setInterval(() => {
   if (config.demoMode) return;

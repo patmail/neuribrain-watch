@@ -1,11 +1,15 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-export function createAuthenticator(config) {
+export function createAuthenticator(config, localAuth = null) {
   if (config.authMode === 'demo') {
     return async () => ({ email: 'demo@neuribrain.invalid', name: 'Visiteur', mode: 'demo' });
   }
   if (config.authMode === 'disabled') {
     return async () => ({ email: 'local@neuribrain', name: 'Pat', mode: 'local' });
+  }
+  if (config.authMode === 'local') {
+    if (!localAuth) throw new Error('Authentification locale non initialisee');
+    return async (request) => localAuth.authenticate(request);
   }
   const issuer = config.accessTeamDomain.replace(/\/$/, '');
   const jwks = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));

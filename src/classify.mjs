@@ -72,7 +72,9 @@ export function normalizeEvent(input) {
     path: cleanPath(input.path || input.uri),
     status: Math.max(0, Math.min(999, Number(input.status) || 0)),
     bytes: Math.max(0, Number(input.bytes) || 0),
-    requestMs: Math.max(0, Math.round((Number(input.requestTime) || Number(input.requestMs) / 1000 || 0) * 1000)),
+    requestMs: Math.max(0, Math.round(
+      Number(input.requestTime) * 1000 || Number(input.requestUs) / 1000 || Number(input.requestMs) || 0
+    )),
     userAgent: String(input.userAgent || '').slice(0, 500),
     cfRay: String(input.cfRay || '').slice(0, 80),
     ...classified,

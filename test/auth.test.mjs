@@ -4,6 +4,15 @@ import http from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createAuthenticator } from '../src/auth.mjs';
 
+test('le mode local delegue la preuve de session au gestionnaire local', async () => {
+  const authenticate = createAuthenticator({ authMode: 'local' }, {
+    authenticate: () => ({ email: 'admin@watch.local', name: 'Administrateur', mode: 'local' })
+  });
+  const identity = await authenticate({ headers: { cookie: 'session=test' } });
+  assert.equal(identity.mode, 'local');
+  assert.equal(identity.email, 'admin@watch.local');
+});
+
 async function accessFixture(context) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const publicJwk = await exportJWK(publicKey);

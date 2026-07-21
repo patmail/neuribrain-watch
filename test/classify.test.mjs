@@ -37,3 +37,8 @@ test('normalizeEvent borne les champs et ne conserve pas la query string', () =>
   assert.equal(result.country, 'FR');
   assert.equal(result.requestMs, 125);
 });
+
+test('normalizeEvent accepte les durees Apache en microsecondes', () => {
+  const result = normalizeEvent({ path: '/', status: 200, requestUs: 125000 });
+  assert.equal(result.requestMs, 125);
+});

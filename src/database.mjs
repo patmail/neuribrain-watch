@@ -73,6 +73,29 @@ export function openDatabase(databasePath) {
       created_at INTEGER NOT NULL,
       PRIMARY KEY (ip, range_name)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS local_pairing_codes (
+      id TEXT PRIMARY KEY,
+      salt TEXT NOT NULL,
+      secret_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      failed_attempts INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS local_pairing_expiry_idx ON local_pairing_codes(expires_at DESC);
+    CREATE TABLE IF NOT EXISTS local_sessions (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      csrf_token TEXT NOT NULL,
+      user_agent TEXT NOT NULL,
+      remembered INTEGER NOT NULL CHECK (remembered IN (0, 1)),
+      created_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS local_session_token_idx ON local_sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS local_session_expiry_idx ON local_sessions(expires_at DESC);
   `);
 
   const insert = db.prepare(`INSERT INTO events (
